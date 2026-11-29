@@ -1,0 +1,38 @@
+import type { ErrorRequestHandler } from 'express';
+import { ZodError } from 'zod';
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+  if (err instanceof HttpError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
+  if (err instanceof ZodError) {
+    res.status(400).json({ error: 'Dados inválidos', issues: err.issues });
+    return;
+  }
+  // Violações de restrições do Postgres
+  if (err?.code === '23P01') {
+    res.status(409).json({ error: 'Este horário acabou de ser reservado. Escolha outro.' });
+    return;
+  }
+  if (err?.code === '23505') {
+    res.status(409).json({ error: 'Registro já existe' });
+    return;
+  }
+  if (err?.code === '23503') {
+    res.status(409).json({ error: 'Registro em uso por outros dados' });
+    return;
+  }
+  if (err?.code === '22P02') {
+    res.status(400).json({ error: 'Identificador inválido' });
+    return;
+  }
+  console.error(err);
+  res.status(500).json({ error: 'Erro interno' });
+};

@@ -1,0 +1,112 @@
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { environment } from '../../environments/environment';
+import {
+  Appointment,
+  AppointmentStatus,
+  Professional,
+  Service,
+  Settings,
+  Slot,
+  TimeOff,
+  User,
+  WorkingHour,
+} from './models';
+
+export interface Session {
+  token: string;
+  user: User;
+}
+
+type Params = Record<string, string | undefined | null>;
+
+/** Cliente HTTP da API. Todas as chamadas retornam Promise para uso simples com signals. */
+@Injectable({ providedIn: 'root' })
+export class Api {
+  private http = inject(HttpClient);
+  private base = environment.apiUrl.replace(/\/$/, '');
+
+  private params(p: Params = {}) {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(p)) if (v) params = params.set(k, v);
+    return params;
+  }
+  private get<T>(url: string, p?: Params) {
+    return firstValueFrom(this.http.get<T>(this.base + url, { params: this.params(p) }));
+  }
+  private post<T>(url: string, body: unknown = {}) {
+    return firstValueFrom(this.http.post<T>(this.base + url, body));
+  }
+  private put<T>(url: string, body: unknown) {
+    return firstValueFrom(this.http.put<T>(this.base + url, body));
+  }
+  private patch<T>(url: string, body: unknown) {
+    return firstValueFrom(this.http.patch<T>(this.base + url, body));
+  }
+  private delete(url: string) {
+    return firstValueFrom(this.http.delete<void>(this.base + url));
+  }
+
+  // Auth
+  authConfig = () => this.get<{ googleClientId: string | null }>('/auth/config');
+  login = (email: string, password: string) => this.post<Session>('/auth/login', { email, password });
+  register = (data: { name: string; email: string; phone?: string; password: string }) =>
+    this.post<Session>('/auth/register', data);
+  loginGoogle = (credential: string) => this.post<Session>('/auth/google', { credential });
+  me = () => this.get<User>('/auth/me');
+  updateMe = (data: { name: string; phone: string | null }) => this.patch<User>('/auth/me', data);
+
+  // Público
+  settings = () => this.get<Settings>('/settings');
+  services = () => this.get<Service[]>('/services');
+  professionals = (serviceId?: string) => this.get<Professional[]>('/professionals', { serviceId });
+  availability = (professionalId: string, serviceId: string, from: string, to: string) =>
+    this.get<Slot[]>('/availability', { professionalId, serviceId, from, to });
+
+  // Cliente
+  book = (data: { professionalId: string; serviceId: string; startsAt: string; notes?: string }) =>
+    this.post<Appointment>('/appointments', data);
+  myAppointments = () => this.get<Appointment[]>('/appointments/mine');
+  cancel = (id: string) => this.post<Appointment>(`/appointments/${id}/cancel`);
+
+  // Admin
+  adminServices = () => this.get<Service[]>('/admin/services');
+  saveService = (s: Partial<Service>) =>
+    s.id ? this.put<Service>(`/admin/services/${s.id}`, s) : this.post<Service>('/admin/services', s);
+  deleteService = (id: string) => this.delete(`/admin/services/${id}`);
+
+  adminProfessionals = () => this.get<Professional[]>('/admin/professionals');
+  adminProfessional = (id: string) => this.get<Professional>(`/admin/professionals/${id}`);
+  saveProfessional = (p: Partial<Professional>) =>
+    p.id
+      ? this.put<Professional>(`/admin/professionals/${p.id}`, p)
+      : this.post<Professional>('/admin/professionals', p);
+  deleteProfessional = (id: string) => this.delete(`/admin/professionals/${id}`);
+
+  hours = (id: string) => this.get<WorkingHour[]>(`/admin/professionals/${id}/hours`);
+  saveHours = (id: string, hours: WorkingHour[]) => this.put<void>(`/admin/professionals/${id}/hours`, hours);
+  timeOff = (id: string) => this.get<TimeOff[]>(`/admin/professionals/${id}/time-off`);
+  addTimeOff = (id: string, t: Omit<TimeOff, 'id'>) => this.post<TimeOff>(`/admin/professionals/${id}/time-off`, t);
+  deleteTimeOff = (id: string) => this.delete(`/admin/time-off/${id}`);
+
+  agenda = (from: string, to?: string, professionalId?: string) =>
+    this.get<Appointment[]>('/admin/appointments', { from, to, professionalId });
+  setStatus = (id: string, status: AppointmentStatus) =>
+    this.patch<Appointment>(`/admin/appointments/${id}`, { status });
+
+  saveSettings = (s: Omit<Settings, 'timezone'>) => this.put<Settings>('/admin/settings', s);
+  users = (q?: string) => this.get<User[]>('/admin/users', { q });
+  setRole = (id: string, role: User['role']) => this.patch<User>(`/admin/users/${id}`, { role });
+}
+
+/** Extrai uma mensagem amigável de um erro HTTP. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof HttpErrorResponse) {
+    if (err.status === 0) return 'Sem conexão com o servidor. Tente novamente.';
+    const issue = err.error?.issues?.[0];
+    if (issue) return `${err.error.error}: ${issue.path?.join('.') || ''} ${issue.message}`.trim();
+    return err.error?.error ?? 'Algo deu errado. Tente novamente.';
+  }
+  return 'Algo deu errado. Tente novamente.';
+}

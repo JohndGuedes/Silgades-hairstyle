@@ -1,0 +1,73 @@
+export type Role = 'admin' | 'client';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: Role;
+}
+
+export interface Service {
+  id: string;
+  name: string;
+  description: string | null;
+  durationMin: number;
+  priceCents: number;
+  active: boolean;
+  imageUrl?: string | null;
+}
+
+export interface Professional {
+  id: string;
+  name: string;
+  bio: string | null;
+  imageUrl?: string | null;
+  active?: boolean;
+  serviceIds?: string[];
+}
+
+export interface WorkingHour {
+  weekday: number; // 0 = domingo
+  start: string; // HH:MM
+  end: string;
+}
+
+export interface TimeOff {
+  id: string;
+  start: string; // YYYY-MM-DDTHH:MM (fuso do salão)
+  end: string;
+  reason: string | null;
+}
+
+export interface Slot {
+  date: string;
+  time: string;
+  startsAt: string;
+}
+
+export type AppointmentStatus = 'booked' | 'cancelled' | 'completed' | 'no_show';
+
+export interface Appointment {
+  id: string;
+  status: AppointmentStatus;
+  notes: string | null;
+  priceCents: number;
+  startsAt: string;
+  endsAt: string;
+  date: string;
+  time: string;
+  endTime: string;
+  service: { id: string; name: string; durationMin: number; imageUrl: string | null };
+  professional: { id: string; name: string; imageUrl: string | null };
+  client: { id: string; name: string; email: string; phone: string | null };
+}
+
+export interface Settings {
+  salonName: string;
+  slotIntervalMin: number;
+  minAdvanceMin: number;
+  maxDaysAhead: number;
+  cancelLimitMin: number;
+  timezone: string;
+}

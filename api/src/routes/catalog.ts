@@ -1,0 +1,134 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { one, query, transaction } from '../db.js';
+import { HttpError } from '../http.js';
+import { requireAdmin } from '../auth.js';
+
+export const catalogRouter = Router();
+
+const SERVICE_FIELDS = `id, name, description, duration_min AS "durationMin", price_cents AS "priceCents", active, image_url AS "imageUrl"`;
+
+const serviceSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().max(500).nullish(),
+  durationMin: z.number().int().min(5).max(600),
+  priceCents: z.number().int().min(0),
+  active: z.boolean().default(true),
+  imageUrl: z.url().max(1000).nullish(),
+});
+
+// ---------- Público ----------
+catalogRouter.get('/services', async (_req, res) => {
+  res.json(await query(`SELECT ${SERVICE_FIELDS} FROM services WHERE active ORDER BY name`));
+});
+
+catalogRouter.get('/professionals', async (req, res) => {
+  const serviceId = typeof req.query.serviceId === 'string' ? req.query.serviceId : null;
+  res.json(
+    await query(
+      `SELECT p.id, p.name, p.bio, p.image_url AS "imageUrl" FROM professionals p
+       WHERE p.active AND ($1::uuid IS NULL OR EXISTS (
+         SELECT 1 FROM professional_services ps WHERE ps.professional_id = p.id AND ps.service_id = $1))
+       ORDER BY p.name`,
+      [serviceId],
+    ),
+  );
+});
+
+// ---------- Admin: serviços ----------
+catalogRouter.get('/admin/services', requireAdmin, async (_req, res) => {
+  res.json(await query(`SELECT ${SERVICE_FIELDS} FROM services ORDER BY active DESC, name`));
+});
+
+catalogRouter.post('/admin/services', requireAdmin, async (req, res) => {
+  const s = serviceSchema.parse(req.body);
+  const row = await one(
+    `INSERT INTO services (name, description, duration_min, price_cents, active, image_url)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${SERVICE_FIELDS}`,
+    [s.name, s.description || null, s.durationMin, s.priceCents, s.active, s.imageUrl || null],
+  );
+  res.status(201).json(row);
+});
+
+catalogRouter.put('/admin/services/:id', requireAdmin, async (req, res) => {
+  const s = serviceSchema.parse(req.body);
+  const row = await one(
+    `UPDATE services SET name = $2, description = $3, duration_min = $4, price_cents = $5, active = $6, image_url = $7
+     WHERE id = $1 RETURNING ${SERVICE_FIELDS}`,
+    [req.params.id, s.name, s.description || null, s.durationMin, s.priceCents, s.active, s.imageUrl || null],
+  );
+  if (!row) throw new HttpError(404, 'Serviço não encontrado');
+  res.json(row);
+});
+
+catalogRouter.delete('/admin/services/:id', requireAdmin, async (req, res) => {
+  // Serviços com histórico de agendamentos são apenas desativados.
+  const used = await one('SELECT 1 FROM appointments WHERE service_id = $1 LIMIT 1', [req.params.id]);
+  if (used) await query('UPDATE services SET active = false WHERE id = $1', [req.params.id]);
+  else await query('DELETE FROM services WHERE id = $1', [req.params.id]);
+  res.status(204).end();
+});
+
+// ---------- Admin: profissionais ----------
+const professionalSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  bio: z.string().trim().max(500).nullish(),
+  active: z.boolean().default(true),
+  imageUrl: z.url().max(1000).nullish(),
+  serviceIds: z.array(z.uuid()).default([]),
+});
+
+const PRO_QUERY = `
+  SELECT p.id, p.name, p.bio, p.active, p.image_url AS "imageUrl",
+    COALESCE(array_agg(ps.service_id) FILTER (WHERE ps.service_id IS NOT NULL), '{}') AS "serviceIds"
+  FROM professionals p LEFT JOIN professional_services ps ON ps.professional_id = p.id`;
+
+catalogRouter.get('/admin/professionals', requireAdmin, async (_req, res) => {
+  res.json(await query(`${PRO_QUERY} GROUP BY p.id ORDER BY p.active DESC, p.name`));
+});
+
+catalogRouter.get('/admin/professionals/:id', requireAdmin, async (req, res) => {
+  const row = await one(`${PRO_QUERY} WHERE p.id = $1 GROUP BY p.id`, [req.params.id]);
+  if (!row) throw new HttpError(404, 'Profissional não encontrado');
+  res.json(row);
+});
+
+async function saveProfessional(id: string | null, body: unknown) {
+  const p = professionalSchema.parse(body);
+  return transaction(async (db) => {
+    const { rows } = id
+      ? await db.query(
+          'UPDATE professionals SET name = $2, bio = $3, active = $4, image_url = $5 WHERE id = $1 RETURNING id',
+          [id, p.name, p.bio || null, p.active, p.imageUrl || null],
+        )
+      : await db.query(
+          'INSERT INTO professionals (name, bio, active, image_url) VALUES ($1, $2, $3, $4) RETURNING id',
+          [p.name, p.bio || null, p.active, p.imageUrl || null],
+        );
+    if (!rows[0]) throw new HttpError(404, 'Profissional não encontrado');
+    const proId = rows[0].id;
+    await db.query('DELETE FROM professional_services WHERE professional_id = $1', [proId]);
+    if (p.serviceIds.length) {
+      await db.query('INSERT INTO professional_services SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING', [
+        proId,
+        p.serviceIds,
+      ]);
+    }
+    return (await db.query(`${PRO_QUERY} WHERE p.id = $1 GROUP BY p.id`, [proId])).rows[0];
+  });
+}
+
+catalogRouter.post('/admin/professionals', requireAdmin, async (req, res) => {
+  res.status(201).json(await saveProfessional(null, req.body));
+});
+
+catalogRouter.put('/admin/professionals/:id', requireAdmin, async (req, res) => {
+  res.json(await saveProfessional(String(req.params.id), req.body));
+});
+
+catalogRouter.delete('/admin/professionals/:id', requireAdmin, async (req, res) => {
+  const used = await one('SELECT 1 FROM appointments WHERE professional_id = $1 LIMIT 1', [req.params.id]);
+  if (used) await query('UPDATE professionals SET active = false WHERE id = $1', [req.params.id]);
+  else await query('DELETE FROM professionals WHERE id = $1', [req.params.id]);
+  res.status(204).end();
+});

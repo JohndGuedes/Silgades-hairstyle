@@ -1,0 +1,44 @@
+:host {
+  display: block;
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 1rem) 1.25rem calc(env(safe-area-inset-bottom, 0px) + 2rem);
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+
+  app-logo {
+    width: 40px;
+    height: 30px;
+    color: var(--mocha);
+  }
+}
+.hero {
+  margin: 1.75rem 0 1.5rem;
+
+  h1 {
+    margin-bottom: 0.4rem;
+  }
+  p {
+    margin: 0;
+    color: var(--muted);
+  }
+}
+form {
+  display: grid;
+  gap: 0.9rem;
+}
+.foot {
+  margin-top: 1.5rem;
+  text-align: center;
+  color: var(--muted);
+
+  a {
+    color: var(--ink);
+    font-weight: 700;
+  }
+}
