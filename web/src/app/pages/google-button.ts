@@ -4,7 +4,7 @@ import { Api } from '../core/api';
 declare const google: any;
 
 let scriptPromise: Promise<void> | null = null;
-function loadGis(): Promise<void> {
+export function loadGis(): Promise<void> {
   scriptPromise ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = 'https://accounts.google.com/gsi/client';

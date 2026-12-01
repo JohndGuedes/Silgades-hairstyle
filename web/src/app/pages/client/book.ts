@@ -3,9 +3,10 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Catalog } from '../../core/catalog';
-import { addDays, formatDuration, formatMoney, longDate, todayStr } from '../../core/format';
-import { Appointment, Professional, Service, Slot } from '../../core/models';
+import { addDays, cardDate, formatDuration, formatMoney, longDate, todayStr } from '../../core/format';
+import { Appointment, DayLoad, Professional, Service, Slot } from '../../core/models';
 import { Toast } from '../../core/toast';
+import { injectBack } from '../../core/back';
 import { Calendar } from '../../ui/calendar';
 import { Icon } from '../../ui/icon';
 import { Thumb } from '../../ui/thumb';
@@ -28,9 +29,12 @@ const PERIODS = [
           <button class="icon-btn" type="button" aria-label="Voltar" (click)="back()">
             <app-icon name="chevron-left" />
           </button>
-          <h1 class="centered">{{ step() === 'time' ? 'Agendamento' : 'Confirmar agendamento' }}</h1>
+          <h1 class="centered">{{ step() === 'time' ? (rescheduling() ? 'Remarcar' : 'Agendamento') : (rescheduling() ? 'Novo horário' : 'Resumo do agendamento') }}</h1>
           <span style="width: 42px"></span>
         </div>
+        @if (step() === 'confirm') {
+          <p class="muted center head-sub">{{ rescheduling() ? 'Confira o novo horário antes de confirmar' : 'Revise os detalhes do seu agendamento' }}</p>
+        }
       }
 
       @if (!service() || !professional()) {
@@ -44,6 +48,15 @@ const PERIODS = [
         @switch (step()) {
           <!-- ───────── Dia e horário ───────── -->
           @case ('time') {
+            @if (current(); as c) {
+              <div class="card current">
+                <span class="info-icon"><app-icon name="clock" /></span>
+                <span>
+                  <span class="muted small">Horário atual</span><br />
+                  <strong>{{ when(c.date, c.time) }}</strong>
+                </span>
+              </div>
+            }
             <div class="card summary-mini">
               <app-thumb [name]="service()!.name" [imageUrl]="service()!.imageUrl" />
               <div>
@@ -60,8 +73,15 @@ const PERIODS = [
               @if (slots() === null) {
                 <div class="spinner"></div>
               } @else {
-                <app-calendar [selected]="date()" [available]="availableDays()" [min]="today" [max]="maxDate()"
-                  [today]="today" (select)="pickDate($event)" />
+                <app-calendar [selected]="date()" [available]="availableDays()" [fill]="dayFill()" [min]="today"
+                  [max]="maxDate()" [today]="today" [showAvailability]="true" (select)="pickDate($event)" />
+                <!-- Legenda das cores do calendário -->
+                <ul class="legend" aria-label="Legenda do calendário">
+                  <li><span class="sw ring" style="--fill: 0"></span>Livre</li>
+                  <li><span class="sw ring" style="--fill: 0.5"></span>Enchendo</li>
+                  <li><span class="sw selected"></span>Selecionado</li>
+                  <li><span class="sw off">7</span>Sem horários</li>
+                </ul>
                 @if (!availableDays().size) {
                   <p class="muted small center" style="margin: 0.75rem 0 0">
                     Sem horários livres nos próximos dias com {{ professional()!.name }}.
@@ -89,88 +109,103 @@ const PERIODS = [
             }
 
             <div class="sticky-cta">
-              <button class="btn block" type="button" [disabled]="!slot()" (click)="step.set('confirm')">
+              <button class="btn accent block" type="button" [disabled]="!slot() || sameAsCurrent()" (click)="step.set('confirm')">
                 Continuar <app-icon name="arrow-right" />
               </button>
             </div>
           }
 
-          <!-- ───────── Confirmação ───────── -->
+          <!-- ───────── Resumo ───────── -->
           @case ('confirm') {
-            <div class="card">
-              <div class="summary-mini flat">
+            <div class="card ticket">
+              <div class="who">
                 <app-thumb [name]="service()!.name" [imageUrl]="service()!.imageUrl" />
                 <div>
-                  <div class="title">{{ service()!.name }}</div>
-                  <div class="muted small">
-                    <span class="price">{{ money(service()!.priceCents) }}</span> · {{ duration(service()!.durationMin) }}
-                  </div>
+                  <div class="who-name">{{ service()!.name }}</div>
+                  <div class="muted">com {{ professional()!.name }}</div>
                 </div>
               </div>
-              <ul class="facts">
-                <li><app-icon name="calendar" /><span class="cap">{{ long(slot()!.date) }}</span></li>
-                <li><app-icon name="clock" />{{ slot()!.time }} – {{ endTime() }}</li>
-                <li><app-icon name="user" />{{ professional()!.name }}</li>
-              </ul>
-            </div>
-
-            <div class="card notice">
-              <app-icon name="info" />
-              <div>
-                <strong>Lembrete</strong>
-                <p class="muted small">
-                  Você pode cancelar pelo app até {{ cancelHours() }} antes do horário. Depois disso, fale com o salão.
-                </p>
+              <div class="info-row">
+                <span class="info-icon"><app-icon name="calendar" /></span>
+                <span><span class="cap">{{ long(slot()!.date) }}</span><br />{{ slot()!.time }} – {{ endTime() }}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-icon"><app-icon name="pin" /></span>
+                <span>{{ salonName() || 'No salão' }}<br /><span class="muted small">Atendimento presencial</span></span>
               </div>
             </div>
 
-            <label class="field" style="margin-top: 1rem">
+            <dl class="totals">
+              <div><dt>{{ service()!.name }}</dt><dd>{{ money(service()!.priceCents) }}</dd></div>
+              <div><dt>Duração</dt><dd>{{ duration(service()!.durationMin) }}</dd></div>
+              <div class="total"><dt>Total</dt><dd>{{ money(service()!.priceCents) }}</dd></div>
+            </dl>
+
+            <h2 class="sub-title">Pagamento</h2>
+            <div class="card pay">
+              <span class="info-icon"><app-icon name="heart" /></span>
+              <span>No salão, no dia do atendimento</span>
+            </div>
+
+            @if (!rescheduling()) {
+            <label class="field notes">
               <span>Observações <span class="muted small">(opcional)</span></span>
               <textarea name="notes" maxlength="500" placeholder="Ex.: cabelo comprido, alergia a algum produto…"
                 [(ngModel)]="notes"></textarea>
             </label>
+            }
 
             @if (error()) {
               <div class="error-box" role="alert" style="margin-top: 1rem">{{ error() }}</div>
             }
             <div class="sticky-cta">
-              <button class="btn block" type="button" [disabled]="saving()" (click)="confirm()">
-                {{ saving() ? 'Reservando…' : 'Confirmar' }}
+              <button class="btn accent block big" type="button" [disabled]="saving()" (click)="confirm()">
+                {{ saving() ? 'Salvando…' : rescheduling() ? 'Confirmar novo horário' : 'Confirmar agendamento' }}
               </button>
+              <p class="muted small center fine">
+                <app-icon name="info" /> Cancele pelo app até {{ cancelHours() }} antes do horário
+              </p>
             </div>
           }
 
           <!-- ───────── Sucesso ───────── -->
           @case ('done') {
-            <div class="done">
+            <div class="done-hero">
               <div class="burst" aria-hidden="true">
                 @for (d of confetti; track $index) {
                   <i [style.transform]="d"></i>
                 }
-                <span class="check"><app-icon name="check" [stroke]="2.2" /></span>
+                <span class="check"><app-icon name="check" [stroke]="2.4" /></span>
               </div>
-              <h1 class="display">Agendamento confirmado!</h1>
-              <p class="muted">Seu horário foi reservado com sucesso.<br />Esperamos por você!</p>
+              <h1 class="serif">{{ rescheduling() ? 'Horário remarcado!' : 'Agendamento confirmado!' }}</h1>
+              <p>{{ rescheduling() ? 'Seu novo horário foi confirmado.' : 'Seu horário foi reservado com sucesso.' }}</p>
+            </div>
 
-              <div class="card left">
-                <div class="summary-mini flat">
-                  <app-thumb [name]="booked()!.service.name" [imageUrl]="booked()!.service.imageUrl" />
-                  <div>
-                    <div class="title">{{ booked()!.service.name }}</div>
-                    <div class="muted small">{{ money(booked()!.priceCents) }}</div>
-                  </div>
+            <div class="card ticket overlap">
+              <div class="who">
+                <app-thumb [name]="booked()!.service.name" [imageUrl]="booked()!.service.imageUrl" />
+                <div>
+                  <div class="who-name">{{ booked()!.service.name }}</div>
+                  <div class="muted">com {{ booked()!.professional.name }}</div>
                 </div>
-                <ul class="facts">
-                  <li><app-icon name="calendar" /><span class="cap">{{ long(booked()!.date) }}</span></li>
-                  <li><app-icon name="clock" />{{ booked()!.time }}</li>
-                  <li><app-icon name="user" />{{ booked()!.professional.name }}</li>
-                </ul>
               </div>
+              <div class="info-row">
+                <span class="info-icon"><app-icon name="calendar" /></span>
+                <span><span class="cap">{{ long(booked()!.date) }}</span><br />{{ booked()!.time }} – {{ booked()!.endTime }}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-icon"><app-icon name="pin" /></span>
+                <span>{{ salonName() || 'No salão' }}<br /><span class="muted small">Pagamento no dia do atendimento</span></span>
+              </div>
+              <div class="info-row">
+                <span class="info-icon"><app-icon name="info" /></span>
+                <span class="small">Precisa desmarcar? Cancele pelo app até {{ cancelHours() }} antes do horário.</span>
+              </div>
+            </div>
 
-              <div class="stack" style="margin-top: 1.25rem">
-                <a class="btn block" routerLink="/meus-horarios">Ver meus agendamentos</a>
-                <a class="btn ghost block" routerLink="/inicio">Voltar ao início</a>
-              </div>
+            <div class="stack done-actions">
+              <a class="btn accent block big" routerLink="/meus-horarios">Ver meus agendamentos</a>
+              <a class="btn ghost block big" routerLink="/inicio">Voltar ao início</a>
             </div>
           }
         }
@@ -178,6 +213,51 @@ const PERIODS = [
     </div>
   `,
   styles: `
+    /* Legenda do calendário: amostras iguais aos dias. */
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.3rem 0.85rem;
+      margin: 0.75rem 0 0;
+      padding: 0.6rem 0 0;
+      border-top: 1px solid var(--border);
+      list-style: none;
+      color: var(--muted);
+      font-size: 0.68rem;
+    }
+    .legend li {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .sw {
+      position: relative;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+    /* Mesmo anel dos dias: trilho claro + parte ocupada em magenta. */
+    .sw.ring::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(var(--accent) calc(var(--fill) * 1turn), var(--sand) 0);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+    }
+    .sw.selected {
+      background: var(--pearl);
+      box-shadow: inset 0 0 0 1px var(--sand);
+    }
+    .sw.off {
+      display: inline-grid;
+      place-items: center;
+      color: rgb(29 28 37 / 25%);
+      font-size: 0.6rem;
+      font-weight: 500;
+    }
     .summary-mini {
       display: flex;
       align-items: center;
@@ -207,54 +287,149 @@ const PERIODS = [
     .period:first-of-type {
       margin-top: 0;
     }
-    .facts {
-      display: grid;
-      gap: 0.7rem;
-      margin: 0.9rem 0 0;
-      padding: 0;
-      list-style: none;
-    }
-    .facts li {
+    .current {
       display: flex;
       align-items: center;
-      gap: 0.7rem;
-      font-weight: 600;
-    }
-    .facts app-icon {
-      width: 20px;
-      height: 20px;
-      color: var(--mocha);
-    }
-    .cap::first-letter {
-      text-transform: uppercase;
-    }
-    .notice {
-      display: flex;
-      gap: 0.75rem;
-      margin-top: 0.75rem;
+      gap: 0.8rem;
+      margin-bottom: 0.75rem;
+      padding: 0.75rem;
       background: var(--soft);
       border-color: transparent;
       box-shadow: none;
     }
-    .notice app-icon {
-      color: var(--brown);
+    .head-sub {
+      margin: -0.6rem 0 1.1rem;
     }
-    .notice p {
-      margin: 0.2rem 0 0;
+    .cap {
+      display: inline-block;
     }
-    .done {
-      padding-top: 2rem;
+    .cap::first-letter {
+      text-transform: uppercase;
+    }
+    .ticket {
+      display: grid;
+      gap: 0.85rem;
+      text-align: left;
+    }
+    .who {
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+      --thumb: 72px;
+    }
+    .who-name {
+      font-size: 1.1rem;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .info-row {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    .info-icon {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--soft);
+      color: var(--ink);
+    }
+    .info-icon app-icon {
+      width: 19px;
+      height: 19px;
+    }
+    .totals {
+      display: grid;
+      gap: 0.55rem;
+      margin: 1.25rem 0 0;
+    }
+    .totals div {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .totals dt {
+      color: var(--muted);
+    }
+    .totals dd {
+      margin: 0;
+      font-weight: 600;
+    }
+    .totals .total {
+      margin-top: 0.35rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--border);
+    }
+    .totals .total dt,
+    .totals .total dd {
+      color: var(--text);
+      font-size: 1.1rem;
+      font-weight: 800;
+    }
+    .sub-title {
+      margin: 1.25rem 0 0.5rem;
+      font-size: 1rem;
+    }
+    .pay {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      padding: 0.7rem;
+      font-weight: 600;
+    }
+    .notes {
+      margin-top: 1rem;
+    }
+    .btn.big {
+      min-height: 56px;
+      border-radius: 16px;
+      font-size: 1.05rem;
+    }
+    .fine {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      margin: 0.6rem 0 0;
+    }
+    .fine app-icon {
+      width: 15px;
+      height: 15px;
+    }
+
+    /* Sucesso: topo em Ink com o card sobreposto */
+    .done-hero {
+      margin: calc(-1rem - env(safe-area-inset-top, 0px)) -1.1rem 0;
+      padding: calc(env(safe-area-inset-top, 0px) + 2.25rem) 1.1rem 4.5rem;
+      background: var(--ink);
+      color: var(--on-ink);
       text-align: center;
     }
-    .done .left {
-      margin-top: 1.5rem;
-      text-align: left;
+    .done-hero h1 {
+      margin: 0 0 0.3rem;
+      font-size: 2rem;
+    }
+    .done-hero p {
+      margin: 0;
+      opacity: 0.75;
+    }
+    .overlap {
+      position: relative;
+      margin-top: -3rem;
+    }
+    .done-actions {
+      margin-top: 1.25rem;
     }
     .burst {
       position: relative;
-      width: 150px;
-      height: 150px;
-      margin: 0 auto 1rem;
+      width: 170px;
+      height: 170px;
+      margin: 0 auto 0.75rem;
     }
     .burst i {
       position: absolute;
@@ -264,29 +439,29 @@ const PERIODS = [
       height: 14px;
       margin: -7px 0 0 -3px;
       border-radius: 3px;
-      background: var(--mocha);
+      background: var(--accent);
       opacity: 0;
       animation: pop 0.6s 0.15s ease-out forwards;
     }
     .burst i:nth-child(even) {
-      background: var(--blush);
+      background: var(--pearl);
     }
     .burst i:nth-child(3n) {
-      background: var(--brown);
+      background: var(--sand);
     }
     .check {
       position: absolute;
-      inset: 30px;
+      inset: 38px;
       display: grid;
       place-items: center;
       border-radius: 50%;
-      background: var(--brown);
-      color: #fff;
+      background: var(--pearl);
+      color: var(--accent);
       animation: grow 0.35s ease-out;
     }
     .check app-icon {
-      width: 44px;
-      height: 44px;
+      width: 46px;
+      height: 46px;
     }
     @keyframes grow {
       from {
@@ -311,6 +486,8 @@ const PERIODS = [
 export class Book implements OnInit {
   readonly serviceId = input.required<string>();
   readonly professionalId = input.required<string>();
+  /** Query param ?remarcar=<id>: troca o horário desse agendamento em vez de criar outro. */
+  readonly remarcar = input<string | undefined>(undefined);
 
   private api = inject(Api);
   private catalog = inject(Catalog);
@@ -319,12 +496,13 @@ export class Book implements OnInit {
   protected money = formatMoney;
   protected duration = formatDuration;
   protected long = longDate;
+  protected when = cardDate;
   protected today = todayStr();
 
-  /** Confetes: 12 traços em volta do círculo. */
-  protected confetti = Array.from({ length: 12 }, (_, i) => {
-    const angle = i * 30 + (i % 2) * 12;
-    const dist = 62 + (i % 3) * 8;
+  /** Confetes: 18 traços em volta do círculo. */
+  protected confetti = Array.from({ length: 18 }, (_, i) => {
+    const angle = i * 20 + (i % 2) * 9;
+    const dist = 64 + (i % 3) * 10;
     return `rotate(${angle}deg) translateY(-${dist}px) rotate(${(i % 4) * 25}deg)`;
   });
 
@@ -335,14 +513,29 @@ export class Book implements OnInit {
   protected slots = signal<Slot[] | null>(null);
   protected maxDate = signal<string | null>(null);
   protected cancelLimitMin = signal(120);
+  protected salonName = signal('');
   protected date = signal<string | null>(null);
   protected slot = signal<Slot | null>(null);
   protected booked = signal<Appointment | null>(null);
+  /** Agendamento sendo remarcado (para mostrar o horário atual). */
+  protected current = signal<Appointment | null>(null);
+  protected rescheduling = computed(() => !!this.remarcar());
+  /** Escolher o mesmo horário de antes não é remarcar. */
+  protected sameAsCurrent = computed(() => {
+    const c = this.current();
+    const s = this.slot();
+    return !!c && !!s && Date.parse(c.startsAt) === Date.parse(s.startsAt);
+  });
   protected notes = '';
   protected saving = signal(false);
   protected error = signal('');
 
   protected availableDays = computed(() => new Set((this.slots() ?? []).map((s) => s.date)));
+  protected dayLoad = signal<DayLoad[]>([]);
+  /** Quanto de cada dia já foi ocupado (0 a 1): vira o anel magenta em volta do dia. */
+  protected dayFill = computed(
+    () => new Map(this.dayLoad().map((d) => [d.date, d.total ? 1 - d.free / d.total : 0] as const)),
+  );
   protected periods = computed(() => {
     const day = (this.slots() ?? []).filter((s) => s.date === this.date());
     return PERIODS.map((p) => ({ ...p, slots: day.filter((s) => p.test(s.time)) })).filter((p) => p.slots.length);
@@ -374,7 +567,18 @@ export class Book implements OnInit {
       this.service.set(service);
       this.professional.set(pro);
       this.cancelLimitMin.set(settings.cancelLimitMin);
+      this.salonName.set(settings.salonName);
       this.maxDate.set(addDays(this.today, Math.min(settings.maxDaysAhead, 62)));
+      if (this.remarcar()) {
+        const mine = await this.api.myAppointments();
+        const c = mine.find((a) => a.id === this.remarcar() && a.status === 'booked');
+        if (!c) {
+          this.loadError.set('Este agendamento não pode mais ser remarcado.');
+          return;
+        }
+        this.current.set(c);
+        this.date.set(c.date);
+      }
       await this.loadSlots();
     } catch (e) {
       this.loadError.set(errorMessage(e));
@@ -385,7 +589,13 @@ export class Book implements OnInit {
     this.slots.set(null);
     this.slot.set(null);
     try {
-      const slots = await this.api.availability(this.professionalId(), this.serviceId(), this.today, this.maxDate()!);
+      const args = [this.professionalId(), this.serviceId(), this.today, this.maxDate()!, this.remarcar()] as const;
+      const [slots, load] = await Promise.all([
+        this.api.availability(...args),
+        // O anel é enfeite: se falhar, o calendário funciona sem ele.
+        this.api.availabilityDays(...args).catch(() => []),
+      ]);
+      this.dayLoad.set(load);
       this.slots.set(slots);
       const keep = this.date() && slots.some((s) => s.date === this.date());
       if (!keep) this.date.set(slots[0]?.date ?? null);
@@ -400,22 +610,27 @@ export class Book implements OnInit {
     this.slot.set(null);
   }
 
+  private goBack = injectBack();
+
   protected back() {
     this.error.set('');
     if (this.step() === 'confirm') this.step.set('time');
-    else this.router.navigate(['/servico', this.serviceId()]);
+    // Volta pelo caminho feito (serviço ou "meus horários"), sem empilhar página nova.
+    else this.goBack(this.rescheduling() ? '/meus-horarios' : `/servico/${this.serviceId()}`);
   }
 
   protected async confirm() {
     this.saving.set(true);
     this.error.set('');
     try {
-      const appt = await this.api.book({
-        professionalId: this.professionalId(),
-        serviceId: this.serviceId(),
-        startsAt: this.slot()!.startsAt,
-        notes: this.notes.trim() || undefined,
-      });
+      const appt = this.rescheduling()
+        ? await this.api.reschedule(this.remarcar()!, this.slot()!.startsAt)
+        : await this.api.book({
+            professionalId: this.professionalId(),
+            serviceId: this.serviceId(),
+            startsAt: this.slot()!.startsAt,
+            notes: this.notes.trim() || undefined,
+          });
       this.booked.set(appt);
       this.step.set('done');
       window.scrollTo({ top: 0 });

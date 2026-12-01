@@ -5,6 +5,7 @@ import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { formatPhone, initials } from '../../core/format';
 import { Toast } from '../../core/toast';
+import { maskPhone, nameError, phoneError } from '../../core/validation';
 import { Icon, IconName } from '../../ui/icon';
 
 interface MenuItem {
@@ -43,12 +44,16 @@ interface MenuItem {
           <form class="stack edit" (ngSubmit)="save()" #f="ngForm">
             <label class="field">
               <span>Nome</span>
-              <input name="name" required minlength="2" [(ngModel)]="name" />
+              <input name="name" autocomplete="name" required [(ngModel)]="name" (ngModelChange)="formError.set('')" />
             </label>
             <label class="field">
               <span>WhatsApp</span>
-              <input name="phone" type="tel" inputmode="tel" placeholder="(11) 99999-9999" [(ngModel)]="phone" />
+              <input #phoneInput name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(11) 99999-9999"
+                [ngModel]="phone" (ngModelChange)="setPhone($event, phoneInput)" />
             </label>
+            @if (formError()) {
+              <p class="form-error" role="alert">{{ formError() }}</p>
+            }
             <button class="btn" type="submit" [disabled]="saving() || f.invalid">
               {{ saving() ? 'Salvando…' : 'Salvar' }}
             </button>
@@ -62,6 +67,12 @@ interface MenuItem {
     </div>
   `,
   styles: `
+    .form-error {
+      margin: 0;
+      color: var(--danger);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
     .head {
       margin: 0.5rem 0 1.5rem;
       text-align: center;
@@ -134,7 +145,15 @@ export class Profile {
   protected initials = initials;
   protected phone$ = formatPhone;
   protected name = this.auth.user()?.name ?? '';
-  protected phone = this.auth.user()?.phone ?? '';
+  protected phone = maskPhone(this.auth.user()?.phone ?? '');
+  protected formError = signal('');
+
+  /** Formata o celular enquanto digita: (92) 99975-6394. */
+  protected setPhone(v: string, el: HTMLInputElement) {
+    this.formError.set('');
+    this.phone = maskPhone(v);
+    if (el.value !== this.phone) el.value = this.phone;
+  }
   protected saving = signal(false);
   protected editing = signal(false);
 
@@ -153,6 +172,11 @@ export class Profile {
   }
 
   protected async save() {
+    const msg = nameError(this.name) ?? (this.phone.trim() ? phoneError(this.phone) : null);
+    if (msg) {
+      this.formError.set(msg);
+      return;
+    }
     this.saving.set(true);
     try {
       this.auth.setUser(await this.api.updateMe({ name: this.name, phone: this.phone || null }));

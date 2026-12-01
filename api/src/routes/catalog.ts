@@ -4,17 +4,24 @@ import { one, query, transaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { requireAdmin } from '../auth.js';
 
+/** Imagem: endereço completo (https://…) ou arquivo do próprio app (/images/servicos/x.jpg). */
+const imageUrlSchema = z
+  .union([z.url(), z.string().regex(/^\/images\/[\w\-./]+\.(jpe?g|png|webp|avif)$/i)])
+  .refine((v) => v.length <= 1000)
+  .nullish();
+
 export const catalogRouter = Router();
 
-const SERVICE_FIELDS = `id, name, description, duration_min AS "durationMin", price_cents AS "priceCents", active, image_url AS "imageUrl"`;
+const SERVICE_FIELDS = `id, name, category, description, duration_min AS "durationMin", price_cents AS "priceCents", active, image_url AS "imageUrl"`;
 
 const serviceSchema = z.object({
   name: z.string().trim().min(2).max(100),
-  description: z.string().trim().max(500).nullish(),
+  category: z.string().trim().max(40).nullish(),
+  description: z.string().trim().max(800).nullish(),
   durationMin: z.number().int().min(5).max(600),
   priceCents: z.number().int().min(0),
   active: z.boolean().default(true),
-  imageUrl: z.url().max(1000).nullish(),
+  imageUrl: imageUrlSchema,
 });
 
 // ---------- Público ----------
@@ -43,9 +50,9 @@ catalogRouter.get('/admin/services', requireAdmin, async (_req, res) => {
 catalogRouter.post('/admin/services', requireAdmin, async (req, res) => {
   const s = serviceSchema.parse(req.body);
   const row = await one(
-    `INSERT INTO services (name, description, duration_min, price_cents, active, image_url)
+    `INSERT INTO services (name, category, description, duration_min, price_cents, active, image_url)
      VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${SERVICE_FIELDS}`,
-    [s.name, s.description || null, s.durationMin, s.priceCents, s.active, s.imageUrl || null],
+    [s.name, s.category || null, s.description || null, s.durationMin, s.priceCents, s.active, s.imageUrl || null],
   );
   res.status(201).json(row);
 });
@@ -53,9 +60,9 @@ catalogRouter.post('/admin/services', requireAdmin, async (req, res) => {
 catalogRouter.put('/admin/services/:id', requireAdmin, async (req, res) => {
   const s = serviceSchema.parse(req.body);
   const row = await one(
-    `UPDATE services SET name = $2, description = $3, duration_min = $4, price_cents = $5, active = $6, image_url = $7
+    `UPDATE services SET name = $2, category = $3, description = $4, duration_min = $5, price_cents = $6, active = $7, image_url = $8
      WHERE id = $1 RETURNING ${SERVICE_FIELDS}`,
-    [req.params.id, s.name, s.description || null, s.durationMin, s.priceCents, s.active, s.imageUrl || null],
+    [req.params.id, s.name, s.category || null, s.description || null, s.durationMin, s.priceCents, s.active, s.imageUrl || null],
   );
   if (!row) throw new HttpError(404, 'Serviço não encontrado');
   res.json(row);
@@ -74,7 +81,7 @@ const professionalSchema = z.object({
   name: z.string().trim().min(2).max(100),
   bio: z.string().trim().max(500).nullish(),
   active: z.boolean().default(true),
-  imageUrl: z.url().max(1000).nullish(),
+  imageUrl: imageUrlSchema,
   serviceIds: z.array(z.uuid()).default([]),
 });
 

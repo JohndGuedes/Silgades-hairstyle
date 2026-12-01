@@ -13,7 +13,9 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
   if (err instanceof ZodError) {
-    res.status(400).json({ error: 'Dados inválidos', issues: err.issues });
+    // Nossas regras (validation.ts) já trazem a mensagem pronta em português.
+    const custom = err.issues.find((i) => i.code === 'custom')?.message;
+    res.status(400).json({ error: custom ?? 'Dados inválidos', issues: err.issues });
     return;
   }
   // Violações de restrições do Postgres

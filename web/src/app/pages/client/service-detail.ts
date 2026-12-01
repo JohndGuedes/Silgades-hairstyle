@@ -5,6 +5,7 @@ import { Catalog } from '../../core/catalog';
 import { formatDuration, formatMoney, initials } from '../../core/format';
 import { Professional, Service } from '../../core/models';
 import { Toast } from '../../core/toast';
+import { injectBack } from '../../core/back';
 import { Icon, serviceIcon } from '../../ui/icon';
 
 @Component({
@@ -18,23 +19,38 @@ import { Icon, serviceIcon } from '../../ui/icon';
         } @else {
           <app-icon class="hero-icon" [name]="icon(s.name)" [stroke]="1" />
         }
-        <a class="icon-btn back" routerLink="/inicio" aria-label="Voltar"><app-icon name="chevron-left" /></a>
+        <button class="icon-btn back" type="button" aria-label="Voltar" (click)="back()"><app-icon name="chevron-left" /></button>
       </div>
 
       <div class="sheet">
-        <h1 class="display">{{ s.name }}</h1>
-        <div class="meta">
-          <span class="price">{{ money(s.priceCents) }}</span>
-          <span class="muted"><app-icon name="clock" /> {{ duration(s.durationMin) }}</span>
-        </div>
-        @if (s.description) {
-          <p class="muted desc">{{ s.description }}</p>
+        @if (category()) {
+          <p class="eyebrow">{{ category() }}</p>
         }
+        <div class="title-row">
+          <h1>{{ s.name }}</h1>
+          <span class="price">{{ money(s.priceCents) }}</span>
+        </div>
 
-        <h2 class="section-title">Profissionais</h2>
+        <div class="stats">
+          <div class="stat">
+            <span class="stat-icon"><app-icon name="clock" /></span>
+            <strong>{{ duration(s.durationMin) }}</strong>
+            <span class="muted small">Duração</span>
+          </div>
+          <div class="stat">
+            <span class="stat-icon"><app-icon name="user" /></span>
+            <strong>{{ proLabel() }}</strong>
+            <span class="muted small">Profissional</span>
+          </div>
+        </div>
+
+        <h2 class="about-title">Sobre este serviço</h2>
+        <p class="muted about">{{ about() }}</p>
+
         @if (pros() === null) {
           <div class="spinner"></div>
-        } @else {
+        } @else if (pros()!.length > 1) {
+          <h2 class="about-title">Escolha o profissional</h2>
           <div class="pros">
             @for (p of pros(); track p.id) {
               <button type="button" class="pro" [class.selected]="chosen()?.id === p.id"
@@ -54,15 +70,15 @@ import { Icon, serviceIcon } from '../../ui/icon';
                   <span class="tick"><app-icon name="check" [stroke]="2.4" /></span>
                 }
               </button>
-            } @empty {
-              <p class="muted">Nenhum profissional disponível para este serviço no momento.</p>
             }
           </div>
+        } @else if (!pros()!.length) {
+          <p class="muted">Nenhum profissional disponível para este serviço no momento.</p>
         }
 
         <div class="sticky-cta">
-          <button class="btn block" type="button" [disabled]="!chosen()" (click)="next()">
-            {{ chosen() ? 'Agendar com ' + firstName() : 'Escolha um profissional' }}
+          <button class="btn accent block big" type="button" [disabled]="!chosen()" (click)="next()">
+            {{ chosen() ? 'Agendar agora' : 'Escolha um profissional' }}
           </button>
         </div>
       </div>
@@ -85,9 +101,9 @@ import { Icon, serviceIcon } from '../../ui/icon';
       position: relative;
       display: grid;
       place-items: center;
-      height: 300px;
-      background: linear-gradient(160deg, #f1dfd6, #dcb6a5);
-      color: rgb(107 70 55 / 45%);
+      height: 340px;
+      background: linear-gradient(160deg, var(--soft), var(--sand));
+      color: rgb(29 28 37 / 22%);
     }
     .hero img {
       position: absolute;
@@ -105,7 +121,7 @@ import { Icon, serviceIcon } from '../../ui/icon';
       top: calc(env(safe-area-inset-top, 0px) + 1rem);
       left: 1rem;
       border: 0;
-      background: rgb(255 255 255 / 85%);
+      background: rgb(247 243 241 / 88%);
       backdrop-filter: blur(6px);
     }
     .sheet {
@@ -115,31 +131,84 @@ import { Icon, serviceIcon } from '../../ui/icon';
       border-radius: 28px 28px 0 0;
       background: var(--bg);
     }
-    h1 {
-      margin: 0 0 0.35rem;
-    }
-    .meta {
+    .title-row {
       display: flex;
-      align-items: center;
+      align-items: baseline;
+      justify-content: space-between;
       gap: 1rem;
     }
-    .meta .price {
+    h1 {
+      margin: 0;
+      font-size: 1.4rem;
+    }
+    .title-row .price {
+      flex: none;
+      color: var(--accent-text);
       font-size: 1.35rem;
     }
-    .meta .muted {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.3rem;
+    .eyebrow {
+      margin: 0 0 0.3rem;
+      color: var(--muted);
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
     }
-    .meta app-icon {
-      width: 16px;
-      height: 16px;
+    .stats {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      margin: 1.4rem 0 0;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border);
     }
-    .desc {
-      margin-top: 0.75rem;
+    .stat {
+      display: grid;
+      justify-items: center;
+      gap: 0.15rem;
+      min-width: 0;
+      padding: 0 0.25rem;
+      text-align: center;
+    }
+    .stat-icon {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      margin-bottom: 0.4rem;
+      border-radius: 50%;
+      background: var(--soft);
+      color: var(--ink);
+    }
+    .stat-icon app-icon {
+      width: 18px;
+      height: 18px;
+    }
+    .stat strong {
+      font-size: 1.05rem;
+    }
+    .clip {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .about-title {
+      margin: 1.25rem 0 0.4rem;
+      font-size: 1.1rem;
+    }
+    .about {
+      margin: 0;
+      line-height: 1.6;
+    }
+    .btn.big {
+      min-height: 56px;
+      border-radius: 16px;
+      font-size: 1.05rem;
     }
     .pros {
       display: grid;
+      margin-top: 0.5rem;
       grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
       gap: 0.75rem;
     }
@@ -182,7 +251,7 @@ import { Icon, serviceIcon } from '../../ui/icon';
       height: 22px;
       border-radius: 50%;
       background: var(--ink);
-      color: #fff;
+      color: var(--on-ink);
     }
     .tick app-icon {
       width: 13px;
@@ -204,9 +273,27 @@ export class ServiceDetail implements OnInit {
   protected notFound = signal(false);
   protected pros = signal<Professional[] | null>(null);
   protected chosen = signal<Professional | null>(null);
-  protected firstName = computed(() => this.chosen()?.name.split(' ')[0] ?? '');
+  private salonName = signal('');
+
+  protected category = computed(() => this.service()?.category?.trim() ?? '');
+  /** Texto escrito pelo admin; sem ele, uma frase simples com a duração. */
+  protected about = computed(() => {
+    const s = this.service();
+    if (!s) return '';
+    const d = s.description?.trim();
+    if (d) return d;
+    const where = this.salonName() ? ` no ${this.salonName()}` : '';
+    return `${s.name}${where}, com duração média de ${formatDuration(s.durationMin)}.`;
+  });
+  protected proLabel = computed(() => {
+    const list = this.pros();
+    if (!list) return '…';
+    if (list.length === 1) return list[0].name;
+    return list.length ? `${list.length} opções` : '—';
+  });
 
   async ngOnInit() {
+    this.catalog.settings().then((st) => this.salonName.set(st.salonName), () => {});
     try {
       const s = await this.catalog.service(this.id());
       if (!s) {
@@ -221,6 +308,12 @@ export class ServiceDetail implements OnInit {
       this.pros.set([]);
       this.toast.error(errorMessage(e));
     }
+  }
+
+  private goBack = injectBack();
+
+  protected back() {
+    this.goBack('/inicio');
   }
 
   protected next() {

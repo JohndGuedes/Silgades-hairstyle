@@ -13,5 +13,10 @@ export const config = {
     .map((o) => o.trim())
     .filter(Boolean),
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  /** Services ID do "Sign in with Apple" (ex.: com.silguedes.web). Vazio desativa o login com Apple. */
+  appleClientId: process.env.APPLE_CLIENT_ID || '',
+  /** SMTP para e-mails (código de "esqueci a senha"), ex.: smtps://usuario:senha@smtp.gmail.com:465 */
+  smtpUrl: process.env.SMTP_URL || '',
+  mailFrom: process.env.MAIL_FROM || 'Sil Guedes <no-reply@localhost>',
   timezone: process.env.SALON_TIMEZONE || 'America/Sao_Paulo',
 };

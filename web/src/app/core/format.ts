@@ -41,6 +41,12 @@ export const monthShort = (date: string) =>
 export const longDate = (date: string) =>
   asUtcNoon(date).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
+/** "Terça-feira, 02/jun, 09:15" */
+export function cardDate(date: string, time: string): string {
+  const weekday = asUtcNoon(date).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${dayNumber(date)}/${monthShort(date)}, ${time}`;
+}
+
 /** "12/12" */
 export const shortDate = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 

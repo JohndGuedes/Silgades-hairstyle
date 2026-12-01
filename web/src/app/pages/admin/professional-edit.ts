@@ -1,10 +1,11 @@
 import { Component, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { WEEKDAYS, shortDateTime } from '../../core/format';
 import { Service, TimeOff, WorkingHour } from '../../core/models';
 import { Toast } from '../../core/toast';
+import { injectBack } from '../../core/back';
 import { Icon } from '../../ui/icon';
 
 interface Interval {
@@ -17,11 +18,11 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 @Component({
   selector: 'app-professional-edit',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, Icon],
   template: `
     <div class="page">
       <div class="page-head">
-        <a class="icon-btn" routerLink="/admin/equipe" aria-label="Voltar"><app-icon name="chevron-left" /></a>
+        <button class="icon-btn" type="button" aria-label="Voltar" (click)="goBack('/admin/equipe')"><app-icon name="chevron-left" /></button>
         <h1 class="spacer">{{ isNew ? 'Novo profissional' : name || 'Profissional' }}</h1>
       </div>
 
@@ -189,6 +190,7 @@ export class ProfessionalEdit implements OnInit {
 
   private api = inject(Api);
   private router = inject(Router);
+  protected goBack = injectBack();
   private toast = inject(Toast);
   protected weekdays = WEEKDAYS;
   protected weekOrder = WEEK_ORDER;
@@ -344,7 +346,8 @@ export class ProfessionalEdit implements OnInit {
     if (!confirm(`Excluir ${this.name}? Se houver histórico de agendamentos, será apenas desativado.`)) return;
     try {
       await this.api.deleteProfessional(this.id());
-      this.router.navigateByUrl('/admin/equipe');
+      // Excluído: sai pelo caminho de volta (o voltar seguinte não reabre a página apagada).
+      this.goBack('/admin/equipe');
     } catch (e) {
       this.toast.error(errorMessage(e));
     }

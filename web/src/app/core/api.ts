@@ -9,6 +9,7 @@ import {
   Service,
   Settings,
   Slot,
+  DayLoad,
   TimeOff,
   User,
   WorkingHour,
@@ -49,11 +50,20 @@ export class Api {
   }
 
   // Auth
-  authConfig = () => this.get<{ googleClientId: string | null }>('/auth/config');
-  login = (email: string, password: string) => this.post<Session>('/auth/login', { email, password });
-  register = (data: { name: string; email: string; phone?: string; password: string }) =>
+  authConfig = () => this.get<{ googleClientId: string | null; appleClientId: string | null }>('/auth/config');
+  login = (email: string, password: string, remember = true) =>
+    this.post<Session>('/auth/login', { email, password, remember });
+  register = (data: { name: string; email: string; phone?: string; password: string; remember?: boolean }) =>
     this.post<Session>('/auth/register', data);
+  refresh = () => this.post<Session>('/auth/refresh');
+  forgotPassword = (email: string) => this.post<{ ok: true }>('/auth/forgot', { email });
+  verifyResetCode = (email: string, code: string) => this.post<{ ok: true }>('/auth/verify-code', { email, code });
+  resetPassword = (data: { email: string; code: string; password: string; remember: boolean }) =>
+    this.post<Session>('/auth/reset', data);
   loginGoogle = (credential: string) => this.post<Session>('/auth/google', { credential });
+  checkEmail = (email: string) =>
+    this.post<{ exists: boolean; hasPassword: boolean; providers: ('google' | 'apple')[] }>('/auth/check-email', { email });
+  loginApple = (idToken: string, name?: string) => this.post<Session>('/auth/apple', { idToken, name });
   me = () => this.get<User>('/auth/me');
   updateMe = (data: { name: string; phone: string | null }) => this.patch<User>('/auth/me', data);
 
@@ -61,14 +71,20 @@ export class Api {
   settings = () => this.get<Settings>('/settings');
   services = () => this.get<Service[]>('/services');
   professionals = (serviceId?: string) => this.get<Professional[]>('/professionals', { serviceId });
-  availability = (professionalId: string, serviceId: string, from: string, to: string) =>
-    this.get<Slot[]>('/availability', { professionalId, serviceId, from, to });
+  /** `exclude`: ao remarcar, o horário atual desse agendamento aparece como livre. */
+  availability = (professionalId: string, serviceId: string, from: string, to: string, exclude?: string) =>
+    this.get<Slot[]>('/availability', { professionalId, serviceId, from, to, exclude });
+  /** Lotação por dia, para o anel do calendário. */
+  availabilityDays = (professionalId: string, serviceId: string, from: string, to: string, exclude?: string) =>
+    this.get<DayLoad[]>('/availability/days', { professionalId, serviceId, from, to, exclude });
 
   // Cliente
   book = (data: { professionalId: string; serviceId: string; startsAt: string; notes?: string }) =>
     this.post<Appointment>('/appointments', data);
   myAppointments = () => this.get<Appointment[]>('/appointments/mine');
   cancel = (id: string) => this.post<Appointment>(`/appointments/${id}/cancel`);
+  reschedule = (id: string, startsAt: string) =>
+    this.post<Appointment>(`/appointments/${id}/reschedule`, { startsAt });
 
   // Admin
   adminServices = () => this.get<Service[]>('/admin/services');

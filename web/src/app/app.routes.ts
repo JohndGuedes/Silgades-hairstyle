@@ -1,19 +1,16 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, guestGuard, homeRedirect } from './core/auth';
 import { Shell } from './layout/shell';
+import { welcomeMatcher } from './pages/welcome-steps';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [homeRedirect], children: [] },
+  // Abertura, login e cadastro são uma tela só (os passos trocam no lugar, com animação).
+  // Uma única rota para os quatro endereços: o componente continua vivo entre os passos.
   {
-    path: 'bem-vindo',
+    matcher: welcomeMatcher,
     canActivate: [guestGuard],
     loadComponent: () => import('./pages/welcome').then((m) => m.Welcome),
-  },
-  { path: 'entrar', canActivate: [guestGuard], loadComponent: () => import('./pages/login').then((m) => m.Login) },
-  {
-    path: 'cadastro',
-    canActivate: [guestGuard],
-    loadComponent: () => import('./pages/register').then((m) => m.Register),
   },
   {
     path: '',
@@ -21,6 +18,7 @@ export const routes: Routes = [
     canActivate: [authGuard],
     children: [
       { path: 'inicio', loadComponent: () => import('./pages/client/home').then((m) => m.Home) },
+      { path: 'servicos', loadComponent: () => import('./pages/client/services').then((m) => m.Services) },
       {
         path: 'servico/:id',
         loadComponent: () => import('./pages/client/service-detail').then((m) => m.ServiceDetail),

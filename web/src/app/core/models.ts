@@ -11,6 +11,9 @@ export interface User {
 export interface Service {
   id: string;
   name: string;
+  /** Agrupa na lista e nos filtros (ex.: "Progressivas"). */
+  category: string | null;
+  /** Texto "Sobre este serviço". */
   description: string | null;
   durationMin: number;
   priceCents: number;
@@ -46,6 +49,13 @@ export interface Slot {
   startsAt: string;
 }
 
+/** Lotação de um dia: horários ainda reserváveis (`total`) e quantos seguem livres. */
+export interface DayLoad {
+  date: string;
+  total: number;
+  free: number;
+}
+
 export type AppointmentStatus = 'booked' | 'cancelled' | 'completed' | 'no_show';
 
 export interface Appointment {
@@ -55,6 +65,11 @@ export interface Appointment {
   priceCents: number;
   startsAt: string;
   endsAt: string;
+  createdAt: string;
+  /** Última alteração (status, horário...). */
+  updatedAt: string;
+  /** Quando foi remarcado pela última vez (null = nunca). */
+  rescheduledAt: string | null;
   date: string;
   time: string;
   endTime: string;

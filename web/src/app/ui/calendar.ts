@@ -6,6 +6,10 @@ interface Cell {
   day: number;
   enabled: boolean;
   marked: boolean;
+  /** Tem horário livre (só pintado com `showAvailability`). */
+  open: boolean;
+  /** Quanto do dia já está ocupado (0 a 1); desenha o anel. */
+  fill: number;
 }
 
 const WEEK_LABELS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
@@ -22,6 +26,10 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
  * - `available`: se informado, só esses dias ficam clicáveis (ex.: dias com horário livre).
  * - `marked`: dias com um pontinho (ex.: dias com agendamento, na agenda do admin).
  * - `min`/`max`: limites de navegação e seleção.
+ * - `showAvailability`: pinta os dias de `available` (círculo claro). Sem ele, vale o jeito
+ *   antigo (dias livres com pontinho).
+ * - `fill`: por dia, quanto já foi ocupado (0 a 1). Vira um anel magenta que vai se fechando
+ *   em volta do dia conforme a agenda enche.
  * Arraste para os lados para trocar de mês.
  */
 @Component({
@@ -54,6 +62,8 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
           [class.selected]="cell.date === selected()"
           [class.today]="cell.date === today()"
           [class.marked]="cell.marked"
+          [class.open]="cell.open"
+          [style.--fill]="cell.fill"
           [disabled]="!cell.enabled"
           [attr.aria-pressed]="cell.date === selected()"
           [attr.aria-label]="ariaLabel(cell)"
@@ -125,7 +135,7 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
       font: inherit;
       font-weight: 700;
       cursor: pointer;
-      transition: background 0.15s, color 0.15s;
+      transition: background 0.15s, color 0.15s, --fill 0.6s ease-out;
     }
     @media (hover: hover) {
       .day:hover:not(:disabled):not(.selected) {
@@ -133,12 +143,34 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
       }
     }
     .day:disabled {
-      color: #cfc3bd;
+      color: rgb(29 28 37 / 25%);
       font-weight: 500;
       cursor: default;
     }
-    .day.today:not(.selected) {
+    .day.today:not(.selected):not(.open):not(:disabled) {
       box-shadow: inset 0 0 0 1.5px var(--sand);
+    }
+    /* Dia com horário livre: só a borda. A parte magenta cresce no sentido horário
+       conforme o dia lota; o resto do anel fica no trilho claro. */
+    @property --fill {
+      syntax: '<number>';
+      inherits: true; /* o ::before precisa herdar o valor do dia */
+      initial-value: 0;
+    }
+    .day::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(var(--accent) calc(var(--fill) * 1turn), var(--sand) 0);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+      opacity: 0;
+      transition: opacity 0.2s;
+      pointer-events: none;
+    }
+    .day.open::before {
+      opacity: 1;
     }
     .day.marked::after {
       content: '';
@@ -149,14 +181,12 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
       height: 4px;
       margin-left: -2px;
       border-radius: 50%;
-      background: var(--mocha);
+      background: var(--accent);
     }
+    /* Selecionado: miolo Pearl preenchido; o anel continua por cima. */
     .day.selected {
-      background: var(--ink);
-      color: #fff;
-    }
-    .day.selected::after {
-      background: #fff;
+      background: var(--pearl);
+      color: var(--text);
     }
   `,
 })
@@ -167,6 +197,8 @@ export class Calendar {
   readonly min = input<string | null>(null);
   readonly max = input<string | null>(null);
   readonly today = input<string | null>(null);
+  readonly showAvailability = input(false);
+  readonly fill = input<Map<string, number> | null>(null);
 
   readonly select = output<string>();
   /** Emite o primeiro e o último dia do mês exibido. */
@@ -205,14 +237,19 @@ export class Calendar {
     const marked = this.marked();
     const min = this.min();
     const max = this.max();
+    const paint = this.showAvailability();
+    const fills = this.fill();
     return Array.from({ length: total }, (_, i) => {
       const date = ymd(y, m, i + 1);
       const inRange = (!min || date >= min) && (!max || date <= max);
+      const open = paint && inRange && !!avail?.has(date);
       return {
         date,
         day: i + 1,
         enabled: inRange && (!avail || avail.has(date)),
-        marked: !!marked?.has(date) || (!!avail && avail.has(date) && inRange && !marked),
+        marked: !paint && (!!marked?.has(date) || (!!avail && avail.has(date) && inRange && !marked)),
+        open,
+        fill: open ? Math.min(1, Math.max(0, fills?.get(date) ?? 0)) : 0,
       };
     });
   });
@@ -257,7 +294,9 @@ export class Calendar {
       month: 'long',
       timeZone: 'UTC',
     });
-    return cell.enabled ? d : `${d}, indisponível`;
+    if (!cell.enabled) return `${d}, sem horários`;
+    if (cell.fill >= 0.75) return `${d}, poucos horários`;
+    return cell.fill > 0 ? `${d}, ${Math.round(cell.fill * 100)}% ocupado` : d;
   }
 
   private setView(v: { y: number; m: number }) {

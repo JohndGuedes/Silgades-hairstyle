@@ -18,11 +18,11 @@ console.log(`✔ Admin pronto: ${email}`);
 const hasServices = await one('SELECT 1 FROM services LIMIT 1');
 if (!hasServices) {
   const services = await query<{ id: string }>(
-    `INSERT INTO services (name, description, duration_min, price_cents) VALUES
-      ('Corte feminino', 'Lavagem, corte e finalização', 60, 9000),
-      ('Corte masculino', 'Corte na máquina e tesoura', 30, 5000),
-      ('Escova', 'Escova modeladora', 45, 6000),
-      ('Manicure', 'Cutilagem e esmaltação', 45, 4000)
+    `INSERT INTO services (name, category, description, duration_min, price_cents) VALUES
+      ('Corte feminino', 'Cortes', 'Lavagem, corte e finalização.', 60, 9000),
+      ('Corte masculino', 'Cortes', 'Corte na máquina e tesoura.', 30, 5000),
+      ('Escova', 'Finalização', 'Escova modeladora.', 45, 6000),
+      ('Manicure', 'Unhas', 'Cutilagem e esmaltação.', 45, 4000)
      RETURNING id`,
   );
   const pro = await one<{ id: string }>(

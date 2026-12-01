@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../core/api';
 import { formatDuration, formatMoney } from '../../core/format';
@@ -10,6 +10,7 @@ import { Icon } from '../../ui/icon';
 interface ServiceForm {
   id?: string;
   name: string;
+  category: string;
   description: string;
   durationMin: number;
   price: string; // em reais, ex.: "90,00"
@@ -37,8 +38,15 @@ interface ServiceForm {
             <input name="name" required minlength="2" [(ngModel)]="f.name" />
           </label>
           <label class="field">
-            <span>Descrição <span class="muted small">(opcional)</span></span>
-            <input name="description" [(ngModel)]="f.description" />
+            <span>Categoria <span class="muted small">(agrupa na lista, ex.: Progressivas)</span></span>
+            <input name="category" maxlength="40" [attr.list]="'service-categories'" [(ngModel)]="f.category" />
+            <datalist id="service-categories">
+              @for (c of categories(); track c) { <option [value]="c"></option> }
+            </datalist>
+          </label>
+          <label class="field">
+            <span>Descrição <span class="muted small">(aparece em "Sobre este serviço")</span></span>
+            <textarea name="description" rows="4" maxlength="800" [(ngModel)]="f.description"></textarea>
           </label>
           <div class="grid-2">
             <label class="field">
@@ -113,6 +121,10 @@ export class Services {
   protected duration = formatDuration;
   protected items = signal<Service[] | null>(null);
   protected form = signal<ServiceForm | null>(null);
+  /** Categorias já usadas, sugeridas ao digitar (evita "Progressiva" e "Progressivas"). */
+  protected categories = computed(() => [
+    ...new Set((this.items() ?? []).map((s) => s.category?.trim()).filter((c): c is string => !!c)),
+  ]);
   protected saving = signal(false);
 
   constructor() {
@@ -134,13 +146,14 @@ export class Services {
         ? {
             id: s.id,
             name: s.name,
+            category: s.category ?? '',
             description: s.description ?? '',
             durationMin: s.durationMin,
             price: (s.priceCents / 100).toFixed(2).replace('.', ','),
             active: s.active,
             imageUrl: s.imageUrl ?? '',
           }
-        : { name: '', description: '', durationMin: 30, price: '', active: true, imageUrl: '' },
+        : { name: '', category: '', description: '', durationMin: 30, price: '', active: true, imageUrl: '' },
     );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -159,7 +172,8 @@ export class Services {
       await this.api.saveService({
         id: f.id,
         name: f.name,
-        description: f.description || null,
+        category: f.category.trim() || null,
+        description: f.description.trim() || null,
         durationMin: Number(f.durationMin),
         priceCents,
         active: f.active,

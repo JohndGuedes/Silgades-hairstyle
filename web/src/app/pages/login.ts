@@ -5,16 +5,14 @@ import { errorMessage } from '../core/api';
 import { Auth } from '../core/auth';
 import { GoogleButton } from './google-button';
 import { Icon } from '../ui/icon';
-import { Logo } from '../ui/logo';
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule, RouterLink, GoogleButton, Icon, Logo],
+  imports: [FormsModule, RouterLink, GoogleButton, Icon],
   styleUrl: './auth-layout.scss',
   template: `
     <div class="top">
       <a class="icon-btn" routerLink="/bem-vindo" aria-label="Voltar"><app-icon name="chevron-left" /></a>
-      <app-logo />
       <span style="width: 42px"></span>
     </div>
     <div class="box">
@@ -36,7 +34,7 @@ import { Logo } from '../ui/logo';
           @if (error()) {
             <div class="error-box" role="alert">{{ error() }}</div>
           }
-          <button class="btn block" type="submit" [disabled]="loading() || f.invalid">
+          <button class="btn accent block" type="submit" [disabled]="loading() || f.invalid">
             {{ loading() ? 'Entrando…' : 'Entrar' }}
           </button>
         </form>

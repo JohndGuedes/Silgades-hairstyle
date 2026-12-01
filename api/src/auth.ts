@@ -8,6 +8,8 @@ export type Role = 'admin' | 'client';
 export interface AuthUser {
   id: string;
   role: Role;
+  /** "Manter conectado": sessão longa e renovada a cada abertura do app. */
+  remember?: boolean;
 }
 
 declare global {
@@ -18,8 +20,13 @@ declare global {
   }
 }
 
+/** Com "manter conectado": 90 dias, renovados a cada abertura. Sem: 12 horas. */
 export function signToken(user: AuthUser): string {
-  return jwt.sign({ role: user.role }, config.jwtSecret, { subject: user.id, expiresIn: '30d' });
+  const remember = user.remember !== false;
+  return jwt.sign({ role: user.role, rem: remember }, config.jwtSecret, {
+    subject: user.id,
+    expiresIn: remember ? '90d' : '12h',
+  });
 }
 
 export const requireAuth: RequestHandler = (req, _res, next) => {
@@ -32,7 +39,8 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
   } catch {
     throw new HttpError(401, 'Sessão expirada');
   }
-  req.user = { id: payload.sub!, role: payload.role };
+  // Tokens antigos (sem "rem") eram de 30 dias: contam como "manter conectado".
+  req.user = { id: payload.sub!, role: payload.role, remember: payload.rem !== false };
   next();
 };
 

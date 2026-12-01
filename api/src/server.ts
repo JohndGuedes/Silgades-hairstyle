@@ -30,7 +30,29 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' },
 });
-app.use(['/auth/login', '/auth/register', '/auth/google'], loginLimiter);
+app.use(['/auth/login', '/auth/register', '/auth/google', '/auth/apple'], loginLimiter);
+// Checagem de e-mail (diz se a conta existe): limite próprio, contando todas, para não virar varredura.
+// Esqueci a senha: poucos pedidos de código e poucas tentativas por aparelho.
+app.use(
+  ['/auth/forgot', '/auth/reset'],
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' },
+  }),
+);
+app.use(
+  '/auth/check-email',
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' },
+  }),
+);
 app.use('/auth', authRouter);
 app.use(catalogRouter);
 app.use(scheduleRouter);

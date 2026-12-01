@@ -4,7 +4,7 @@ import { one, query, transaction } from '../db.js';
 import { config } from '../config.js';
 import { HttpError } from '../http.js';
 import { requireAdmin, requireAuth } from '../auth.js';
-import { findSlots, localDate } from '../availability.js';
+import { findDayLoad, findSlots, localDate } from '../availability.js';
 
 export const scheduleRouter = Router();
 
@@ -15,6 +15,7 @@ const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'Data/
 const APPT_SELECT = `
   SELECT a.id, a.status, a.notes, a.price_cents AS "priceCents",
          a.starts_at AS "startsAt", a.ends_at AS "endsAt",
+         a.created_at AS "createdAt", a.updated_at AS "updatedAt", a.rescheduled_at AS "rescheduledAt",
          to_char(a.starts_at AT TIME ZONE $TZ, 'YYYY-MM-DD') AS date,
          to_char(a.starts_at AT TIME ZONE $TZ, 'HH24:MI') AS time,
          to_char(a.ends_at AT TIME ZONE $TZ, 'HH24:MI') AS "endTime",
@@ -129,15 +130,34 @@ scheduleRouter.delete('/admin/time-off/:id', requireAdmin, async (req, res) => {
 });
 
 // ---------- Disponibilidade (público) ----------
-scheduleRouter.get('/availability', async (req, res) => {
+/** Parâmetros comuns de `/availability` e `/availability/days`. */
+function availabilityQuery(raw: unknown) {
   const q = z
-    .object({ professionalId: z.uuid(), serviceId: z.uuid(), from: dateStr, to: dateStr.optional() })
-    .parse(req.query);
+    .object({
+      professionalId: z.uuid(),
+      serviceId: z.uuid(),
+      from: dateStr,
+      to: dateStr.optional(),
+      /** Ao remarcar: o horário atual deste agendamento aparece como livre. */
+      exclude: z.uuid().optional(),
+    })
+    .parse(raw);
   const to = q.to ?? q.from;
   if (to < q.from) throw new HttpError(400, 'Intervalo de datas inválido');
   const days = (Date.parse(to) - Date.parse(q.from)) / 86_400_000;
   if (days > 62) throw new HttpError(400, 'Intervalo máximo de 62 dias');
-  res.json(await findSlots(q.professionalId, q.serviceId, q.from, to));
+  return { ...q, to, exclude: q.exclude ?? null };
+}
+
+scheduleRouter.get('/availability', async (req, res) => {
+  const q = availabilityQuery(req.query);
+  res.json(await findSlots(q.professionalId, q.serviceId, q.from, q.to, q.exclude));
+});
+
+/** Lotação por dia (total de horários x livres), para o anel do calendário. Mesmos parâmetros. */
+scheduleRouter.get('/availability/days', async (req, res) => {
+  const q = availabilityQuery(req.query);
+  res.json(await findDayLoad(q.professionalId, q.serviceId, q.from, q.to, q.exclude));
 });
 
 // ---------- Agendamentos do cliente ----------
@@ -208,6 +228,42 @@ scheduleRouter.post('/appointments/:id/cancel', requireAuth, async (req, res) =>
   }
   await query(`UPDATE appointments SET status = 'cancelled' WHERE id = $1`, [req.params.id]);
   const [updated] = await apptQuery('WHERE a.id = $1', [req.params.id]);
+  res.json(updated);
+});
+
+// Remarcar: troca o horário do MESMO agendamento numa operação só (nunca fica sem horário).
+scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const b = z.object({ startsAt: z.iso.datetime({ offset: true }) }).parse(req.body);
+  const appt = await one(
+    `SELECT a.client_id, a.status, a.professional_id, a.service_id,
+       a.starts_at - now() < make_interval(mins => st.cancel_limit_min) AS too_late
+     FROM appointments a, settings st WHERE a.id = $1`,
+    [id],
+  );
+  const isAdmin = req.user!.role === 'admin';
+  if (!appt || (!isAdmin && appt.client_id !== req.user!.id)) throw new HttpError(404, 'Agendamento não encontrado');
+  if (appt.status !== 'booked') throw new HttpError(409, 'Este agendamento não pode ser remarcado');
+  if (!isAdmin && appt.too_late) {
+    throw new HttpError(409, 'Prazo para remarcar online encerrado. Entre em contato com o salão.');
+  }
+
+  // Revalida: o novo horário precisa estar livre (ignorando o próprio agendamento).
+  const date = await localDate(b.startsAt);
+  const slots = await findSlots(appt.professional_id, appt.service_id, date, date, id);
+  if (!slots.some((s) => Date.parse(s.startsAt) === Date.parse(b.startsAt))) {
+    throw new HttpError(409, 'Horário indisponível. Escolha outro.');
+  }
+
+  // A restrição no_overlap do banco continua protegendo contra corrida.
+  await query(
+    `UPDATE appointments a
+     SET starts_at = $2::timestamptz, ends_at = $2::timestamptz + make_interval(mins => s.duration_min),
+         rescheduled_at = now()
+     FROM services s WHERE s.id = a.service_id AND a.id = $1`,
+    [id, b.startsAt],
+  );
+  const [updated] = await apptQuery('WHERE a.id = $1', [id]);
   res.json(updated);
 });
 

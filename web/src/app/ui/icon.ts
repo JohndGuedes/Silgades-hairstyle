@@ -9,10 +9,14 @@ const ICONS = {
   home: 'M3.5 10.5 12 4l8.5 6.5V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1v-9.5Z',
   calendar: 'M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12ZM4 10h16M8.5 3v4M15.5 3v4',
   'calendar-check': 'M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12ZM4 10h16M8.5 3v4M15.5 3v4M9 14.5l2 2 4-4',
+  eye: `M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z${c(12, 12, 3)}`,
+  'eye-off': 'M3.5 3.5l17 17M10.6 6.1c.5-.1.9-.1 1.4-.1 6 0 9.5 6 9.5 6a17 17 0 0 1-2.8 3.5M6.6 7.4C4 9.2 2.5 12 2.5 12S6 18 12 18c1.7 0 3.2-.5 4.5-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2',
+  mail: 'M3.5 6.5A1.5 1.5 0 0 1 5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11ZM4 6.5l8 6 8-6',
   user: `${c(12, 8, 4)}M4.5 20.5c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5`,
   users: `${c(9, 8, 3.5)}M2.5 20c.6-3.3 3.2-5 6.5-5s5.9 1.7 6.5 5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 15.3c1.7.7 2.8 2.3 3 4.7`,
   clock: `${c(12, 12, 9)}M12 7v5l3.5 2`,
   search: `${c(11, 11, 7)}M20.5 20.5 16 16`,
+  sliders: `M4 7h10M18 7h2M4 17h4M12 17h8${c(16, 7, 2)}${c(10, 17, 2)}`,
   bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16ZM10 20.5a2 2 0 0 0 4 0',
   'chevron-left': 'M15 5l-7 7 7 7',
   'chevron-right': 'M9 5l7 7-7 7',
@@ -37,8 +41,6 @@ const ICONS = {
   face: `${c(12, 12, 8.5)}M9 10.2v.3M15 10.2v.3M9 14.8c1.7 1.4 4.3 1.4 6 0`,
   brow: 'M3.5 10.5C7 7 13 6.2 20.5 8.5M5 15.5c2.2 1.7 4.6 2.5 7 2.5s4.8-.8 7-2.5M12 15.5v.01',
   brush: 'M14.5 3.5 20.5 9.5 13 17l-6-6 7.5-7.5ZM7 11l-3 3a2.1 2.1 0 0 0 0 3l2 2a2.1 2.1 0 0 0 3 0l3-3',
-  lotus:
-    'M12 19c-2.5-2-3.6-4.6-3.6-7.2 0-2.4 1.3-4.8 3.6-6.8 2.3 2 3.6 4.4 3.6 6.8 0 2.6-1.1 5.2-3.6 7.2ZM12 19c-3.8.2-7-1.4-8.6-4.6 1.9-.8 3.6-.9 5.1-.4M12 19c3.8.2 7-1.4 8.6-4.6-1.9-.8-3.6-.9-5.1-.4',
   drop: 'M12 3.5s6 6.3 6 10.5a6 6 0 0 1-12 0c0-4.2 6-10.5 6-10.5Z',
   sparkle: 'M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9L12 3ZM19 17l.7 1.8 1.8.7-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7L19 17Z',
   grid: 'M4 4h6.5v6.5H4V4ZM13.5 4H20v6.5h-6.5V4ZM4 13.5h6.5V20H4v-6.5ZM13.5 13.5H20V20h-6.5v-6.5Z',
@@ -78,7 +80,7 @@ export function serviceIcon(name: string): IconName {
   if (/unha|manicure|pedicure|esmalt|gel|alongamento de unha/.test(n)) return 'nail';
   if (/sobrancelha|cilio|design|henna/.test(n)) return 'brow';
   if (/maqui|make/.test(n)) return 'brush';
-  if (/massag|relax|spa/.test(n)) return 'lotus';
+  if (/massag|relax|spa/.test(n)) return 'sparkle';
   if (/depila|cera|laser/.test(n)) return 'drop';
   if (/pele|limpeza|facial|rosto|peeling/.test(n)) return 'face';
   return 'sparkle';

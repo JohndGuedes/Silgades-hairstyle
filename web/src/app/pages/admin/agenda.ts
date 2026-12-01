@@ -150,7 +150,7 @@ import { Toast } from '../../core/toast';
     .pill.on {
       background: var(--ink);
       border-color: var(--ink);
-      color: #fff;
+      color: var(--on-ink);
     }
     .stats {
       display: grid;
