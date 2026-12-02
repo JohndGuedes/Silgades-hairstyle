@@ -3,7 +3,7 @@
 PWA mobile para agendamento em salão de beleza. Admins configuram serviços, equipe, jornadas e folgas. Clientes escolhem serviço → profissional → dia → horário e reservam.
 
 ```
-web/   Angular 22 (PWA, standalone, signals)  → hospedado no Cloudflare Pages
+web/   Angular 22 (PWA, standalone, signals)  → hospedado na Cloudflare (Workers com arquivos estáticos)
 api/   Node 24 + Express 5 + PostgreSQL        → roda na sua máquina
        └─ exposto à internet por um túnel (Cloudflare Tunnel)
 ```
@@ -67,17 +67,18 @@ Start-Service CloudflaredSalao
 Não use `cloudflared service install`: ele cria um serviço chamado `Cloudflared`, que já é usado por outro
 túnel nesta máquina.
 
-### 2. Frontend no Cloudflare Pages
+### 2. Frontend no Cloudflare (Workers, só arquivos estáticos)
 
 1. `web/src/environments/environment.ts` já aponta `apiUrl` para `https://api.silguedes.com.br`.
 2. `CORS_ORIGINS` no `api/.env` precisa ter `https://silguedes.com.br` e `https://www.silguedes.com.br`.
-3. No Cloudflare: Workers & Pages → Create → Pages → conectar o GitHub e escolher este repositório:
-   - Framework preset: **None** · Build command: `npm run build` · Build output: `dist/web/browser`
-   - Root directory: `web` (a versão do Node vem de `web/.node-version`)
-4. Em Custom domains do projeto, adicione `silguedes.com.br` e `www.silguedes.com.br`.
+3. No Cloudflare: Workers & Pages → Create → importar este repositório do GitHub:
+   - Build command: `npm run build` · Deploy command: `npx wrangler deploy`
+   - Advanced settings → Path (root directory): `web`
+   - `web/wrangler.jsonc` publica `dist/web/browser` como SPA (rotas desconhecidas voltam para o `index.html`).
+4. Em Settings → Domains & Routes do Worker, adicione `silguedes.com.br` e `www.silguedes.com.br`.
 
-Como não existe `404.html`, o Pages já trata o app como SPA (rotas desconhecidas voltam para o `index.html`).
-`web/public/_headers` impede que o service worker do PWA fique preso no cache.
+`web/public/_headers` impede que o service worker do PWA fique preso no cache. A versão do Node do build
+vem de `web/.node-version`.
 
 ### 3. Login com Google (opcional)
 

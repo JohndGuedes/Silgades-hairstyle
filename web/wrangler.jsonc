@@ -1,0 +1,10 @@
+// Cloudflare Workers (só arquivos estáticos): publica o build do Angular.
+// "single-page-application": rotas como /agenda voltam para o index.html.
+{
+  "name": "silguedes",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist/web/browser",
+    "not_found_handling": "single-page-application"
+  }
+}
