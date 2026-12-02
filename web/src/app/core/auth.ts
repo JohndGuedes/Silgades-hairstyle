@@ -110,7 +110,7 @@ export class Auth {
 
   private start(session: Session, method: LoginMethod, remember = true) {
     localStorage.setItem(LAST_LOGIN_KEY, method);
-    localStorage.setItem(LAST_EMAIL_KEY, session.user.email);
+    localStorage.setItem(LAST_EMAIL_KEY, session.user.email ?? '');
     this.save(session, remember);
   }
 

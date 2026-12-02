@@ -29,7 +29,8 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
  * - `showAvailability`: pinta os dias de `available` (círculo claro). Sem ele, vale o jeito
  *   antigo (dias livres com pontinho).
  * - `fill`: por dia, quanto já foi ocupado (0 a 1). Vira um anel magenta que vai se fechando
- *   em volta do dia conforme a agenda enche.
+ *   em volta do dia conforme a agenda enche. Com `showAvailability`, só nos dias de `available`;
+ *   sem ele (agenda do admin), em todo dia presente no mapa, e o anel completo = dia lotado.
  * Arraste para os lados para trocar de mês.
  */
 @Component({
@@ -243,13 +244,14 @@ export class Calendar {
       const date = ymd(y, m, i + 1);
       const inRange = (!min || date >= min) && (!max || date <= max);
       const open = paint && inRange && !!avail?.has(date);
+      const ringed = open || (!paint && inRange && !!fills?.has(date));
       return {
         date,
         day: i + 1,
         enabled: inRange && (!avail || avail.has(date)),
-        marked: !paint && (!!marked?.has(date) || (!!avail && avail.has(date) && inRange && !marked)),
-        open,
-        fill: open ? Math.min(1, Math.max(0, fills?.get(date) ?? 0)) : 0,
+        marked: !paint && !ringed && (!!marked?.has(date) || (!!avail && avail.has(date) && inRange && !marked)),
+        open: ringed,
+        fill: ringed ? Math.min(1, Math.max(0, fills?.get(date) ?? 0)) : 0,
       };
     });
   });
@@ -295,6 +297,7 @@ export class Calendar {
       timeZone: 'UTC',
     });
     if (!cell.enabled) return `${d}, sem horários`;
+    if (cell.fill >= 1) return `${d}, lotado`;
     if (cell.fill >= 0.75) return `${d}, poucos horários`;
     return cell.fill > 0 ? `${d}, ${Math.round(cell.fill * 100)}% ocupado` : d;
   }

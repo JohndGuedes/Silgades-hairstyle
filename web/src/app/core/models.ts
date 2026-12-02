@@ -3,7 +3,7 @@ export type Role = 'admin' | 'client';
 export interface User {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   role: Role;
 }
@@ -50,6 +50,23 @@ export interface Slot {
 }
 
 /** Lotação de um dia: horários ainda reserváveis (`total`) e quantos seguem livres. */
+/** Intervalo livre na agenda do admin. */
+export interface FreeSlot {
+  professionalId: string;
+  professionalName: string;
+  startsAt: string;
+  endsAt: string;
+  time: string;
+  endTime: string;
+}
+
+/** Ocupação de um dia na agenda do admin (minutos de jornada x reservados). */
+export interface DayOccupancy {
+  date: string;
+  capacityMin: number;
+  bookedMin: number;
+}
+
 export interface DayLoad {
   date: string;
   total: number;
@@ -75,7 +92,7 @@ export interface Appointment {
   endTime: string;
   service: { id: string; name: string; durationMin: number; imageUrl: string | null };
   professional: { id: string; name: string; imageUrl: string | null };
-  client: { id: string; name: string; email: string; phone: string | null };
+  client: { id: string; name: string; email: string | null; phone: string | null };
 }
 
 export interface Settings {

@@ -10,6 +10,8 @@ import {
   Settings,
   Slot,
   DayLoad,
+  DayOccupancy,
+  FreeSlot,
   TimeOff,
   User,
   WorkingHour,
@@ -110,9 +112,21 @@ export class Api {
     this.get<Appointment[]>('/admin/appointments', { from, to, professionalId });
   setStatus = (id: string, status: AppointmentStatus) =>
     this.patch<Appointment>(`/admin/appointments/${id}`, { status });
+  /** Só funciona para agendamentos cancelados. */
+  /** Horários para o admin marcar (sem antecedência mínima nem limite de dias). */
+  adminAvailability = (professionalId: string, serviceId: string, date: string, ignoreId?: string) =>
+    this.get<Slot[]>('/admin/availability', { professionalId, serviceId, date, ignoreId });
+  adminBook = (data: { clientId: string; professionalId: string; serviceId: string; startsAt: string; notes?: string }) =>
+    this.post<Appointment>('/admin/appointments', data);
+  freeSlots = (date: string, professionalId?: string) =>
+    this.get<FreeSlot[]>('/admin/free', { date, professionalId });
+  occupancy = (from: string, to: string, professionalId?: string) =>
+    this.get<DayOccupancy[]>('/admin/occupancy', { from, to, professionalId });
+  deleteAppointment = (id: string) => this.delete(`/admin/appointments/${id}`);
 
   saveSettings = (s: Omit<Settings, 'timezone'>) => this.put<Settings>('/admin/settings', s);
   users = (q?: string) => this.get<User[]>('/admin/users', { q });
+  createClient = (data: { name: string; phone?: string; email?: string }) => this.post<User>('/admin/clients', data);
   setRole = (id: string, role: User['role']) => this.patch<User>(`/admin/users/${id}`, { role });
 }
 

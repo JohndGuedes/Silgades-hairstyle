@@ -60,6 +60,8 @@ export async function findSlots(
   to: string,
   /** Ao remarcar, o próprio agendamento não conta como ocupado. */
   ignoreAppointmentId: string | null = null,
+  /** Admin marcando manualmente: ignora antecedência mínima e limite de dias (só não pode no passado). */
+  asAdmin = false,
 ): Promise<Slot[]> {
   return query<Slot>(
     `${CANDIDATES}
@@ -67,7 +69,7 @@ export async function findSlots(
             to_char(c.starts_at AT TIME ZONE $5, 'HH24:MI') AS time,
             to_char(c.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startsAt"
      FROM cand c, s
-     WHERE ${IN_WINDOW} AND ${IS_FREE}
+     WHERE ${asAdmin ? 'c.starts_at >= now()' : IN_WINDOW} AND ${IS_FREE}
      ORDER BY c.starts_at`,
     [professionalId, serviceId, from, to, config.timezone, ignoreAppointmentId],
   );

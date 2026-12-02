@@ -22,7 +22,7 @@ const FLICK_SPEED = 0.6;
   template: `
     <div class="collapse" (transitionend)="onCollapsed($event)">
       <div class="clip">
-        <div class="behind" [style.opacity]="revealed()" aria-hidden="true">
+        <div class="behind" [style.opacity]="revealed()" [style.width]="out() ? null : behindWidth()" aria-hidden="true">
           <app-icon name="trash" />
         </div>
         <div class="front" [class.dragging]="dragging()" [class.out]="out()"
@@ -56,7 +56,12 @@ const FLICK_SPEED = 0.6;
     }
     .behind {
       position: absolute;
-      inset: 0 0 0.5rem;
+      /* Faixa presa à direita que cresce com o arraste: só aparece no espaço que o item libera
+         (funciona também com itens de formato recortado). */
+      top: 0;
+      right: 0;
+      bottom: 0.5rem;
+      width: 100%;
       display: flex;
       align-items: center;
       justify-content: flex-end;
@@ -96,6 +101,8 @@ export class SwipeDelete {
   protected dragging = signal(false);
   protected out = signal(false);
   protected gone = signal(false);
+  /** Largura da faixa da lixeira: o espaço liberado + um pouco por baixo do canto arredondado. */
+  protected behindWidth = () => `${Math.max(0, -this.dx()) + 28}px`;
   /** Opacidade do fundo com a lixeira (aparece conforme arrasta). */
   protected revealed = signal(0);
 

@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { HttpError } from '../http.js';
 import { requireAdmin, requireAuth } from '../auth.js';
 import { findDayLoad, findSlots, localDate } from '../availability.js';
+import { emailSchema, nameSchema, optionalPhoneSchema } from '../validation.js';
 
 export const scheduleRouter = Router();
 
@@ -250,7 +251,8 @@ scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res
 
   // Revalida: o novo horário precisa estar livre (ignorando o próprio agendamento).
   const date = await localDate(b.startsAt);
-  const slots = await findSlots(appt.professional_id, appt.service_id, date, date, id);
+  // Admin remarca sem as regras de antecedência/limite de dias (só não pode no passado).
+  const slots = await findSlots(appt.professional_id, appt.service_id, date, date, id, isAdmin);
   if (!slots.some((s) => Date.parse(s.startsAt) === Date.parse(b.startsAt))) {
     throw new HttpError(409, 'Horário indisponível. Escolha outro.');
   }
@@ -290,6 +292,154 @@ scheduleRouter.patch('/admin/appointments/:id', requireAdmin, async (req, res) =
   res.json(appt);
 });
 
+/** Horários livres para o admin marcar (sem antecedência mínima nem limite de dias). */
+scheduleRouter.get('/admin/availability', requireAdmin, async (req, res) => {
+  const q = z
+    .object({ professionalId: z.uuid(), serviceId: z.uuid(), date: dateStr, ignoreId: z.uuid().optional() })
+    .parse(req.query);
+  // ignoreId: ao remarcar, o horário do próprio agendamento conta como livre.
+  res.json(await findSlots(q.professionalId, q.serviceId, q.date, q.date, q.ignoreId ?? null, true));
+});
+
+/** Admin marca um horário em nome de uma cliente. */
+scheduleRouter.post('/admin/appointments', requireAdmin, async (req, res) => {
+  const b = z
+    .object({
+      clientId: z.uuid(),
+      professionalId: z.uuid(),
+      serviceId: z.uuid(),
+      startsAt: z.iso.datetime({ offset: true }),
+      notes: z.string().trim().max(500).nullish(),
+    })
+    .parse(req.body);
+  const client = await one('SELECT id FROM users WHERE id = $1', [b.clientId]);
+  if (!client) throw new HttpError(404, 'Cliente não encontrada');
+
+  const date = await localDate(b.startsAt);
+  const slots = await findSlots(b.professionalId, b.serviceId, date, date, null, true);
+  const wanted = Date.parse(b.startsAt);
+  if (!slots.some((s) => Date.parse(s.startsAt) === wanted)) {
+    throw new HttpError(409, 'Horário indisponível. Escolha outro.');
+  }
+
+  const row = await one(
+    `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at, price_cents, notes)
+     SELECT $1, $2, s.id, $4::timestamptz, $4::timestamptz + make_interval(mins => s.duration_min), s.price_cents, $5
+     FROM services s WHERE s.id = $3
+     RETURNING id`,
+    [b.clientId, b.professionalId, b.serviceId, b.startsAt, b.notes || null],
+  );
+  const [appt] = await apptQuery('WHERE a.id = $1', [row.id]);
+  res.status(201).json(appt);
+});
+
+/** Apaga da agenda um agendamento cancelado. Os demais status não podem ser apagados. */
+scheduleRouter.delete('/admin/appointments/:id', requireAdmin, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const row = await one(`DELETE FROM appointments WHERE id = $1 AND status = 'cancelled' RETURNING id`, [id]);
+  if (!row) throw new HttpError(404, 'Só dá para remover agendamentos cancelados');
+  res.status(204).end();
+});
+
+/**
+ * Ocupação por dia para o calendário do admin, em minutos: jornada (menos folgas/bloqueios)
+ * x tempo indisponível (reservado). Hoje, o tempo que já passou também conta como indisponível,
+ * para o anel bater com os "horários vazios" (anel cheio = nada mais para marcar hoje).
+ * Não depende de serviço. `professionalId` opcional (senão, a equipe toda).
+ */
+scheduleRouter.get('/admin/occupancy', requireAdmin, async (req, res) => {
+  const q = z
+    .object({ from: dateStr, to: dateStr, professionalId: z.uuid().optional() })
+    .parse(req.query);
+  if (q.to < q.from) throw new HttpError(400, 'Intervalo de datas inválido');
+  if ((Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 > 62) throw new HttpError(400, 'Intervalo máximo de 62 dias');
+  res.json(
+    await query(
+      `WITH s AS (SELECT slot_interval_min AS step FROM settings),
+       days AS (
+         SELECT d::date AS d FROM generate_series($1::date, $2::date, interval '1 day') d
+       ),
+       win AS (
+         SELECT days.d, w.professional_id AS pid,
+                tstzrange((days.d + w.start_time) AT TIME ZONE $4, (days.d + w.end_time) AT TIME ZONE $4) AS r
+         FROM days
+         JOIN working_hours w ON w.weekday = extract(dow FROM days.d)
+         JOIN professionals p ON p.id = w.professional_id AND p.active
+         WHERE $3::uuid IS NULL OR p.id = $3
+       ),
+       parts AS (
+         SELECT win.d, win.r,
+                coalesce((SELECT range_agg(tstzrange(t.starts_at, t.ends_at)) FROM time_off t
+                          WHERE t.professional_id = win.pid AND tstzrange(t.starts_at, t.ends_at) && win.r), '{}') AS off,
+                coalesce((SELECT range_agg(tstzrange(a.starts_at, a.ends_at)) FROM appointments a
+                          WHERE a.professional_id = win.pid AND a.status IN ('booked', 'completed')
+                            AND tstzrange(a.starts_at, a.ends_at) && win.r), '{}') AS busy,
+                -- só hoje: o que já passou (arredondado ao passo da agenda, igual a /admin/free)
+                CASE WHEN win.d = (now() AT TIME ZONE $4)::date
+                     THEN tstzmultirange(tstzrange(NULL, to_timestamp(ceil(extract(epoch FROM now()) / (s.step * 60)) * s.step * 60)))
+                     ELSE '{}' END AS past
+         FROM win, s
+       ),
+       mins AS (
+         SELECT d,
+                (SELECT coalesce(sum(extract(epoch FROM upper(x) - lower(x)) / 60), 0)
+                   FROM unnest(tstzmultirange(r) - off) x) AS cap,
+                (SELECT coalesce(sum(extract(epoch FROM upper(x) - lower(x)) / 60), 0)
+                   FROM unnest(tstzmultirange(r) - off - busy - past) x) AS free
+         FROM parts
+       )
+       SELECT to_char(d, 'YYYY-MM-DD') AS date,
+              sum(cap)::int AS "capacityMin",
+              sum(cap - free)::int AS "bookedMin"
+       FROM mins GROUP BY d ORDER BY d`,
+      [q.from, q.to, q.professionalId ?? null, config.timezone],
+    ),
+  );
+});
+
+/**
+ * Horários livres de um dia na agenda do admin: jornada − agendamentos − folgas − o que já passou,
+ * fatiado no passo da agenda (um item por horário, ex.: 13:00, 13:15...). `professionalId` opcional.
+ */
+scheduleRouter.get('/admin/free', requireAdmin, async (req, res) => {
+  const q = z.object({ date: dateStr, professionalId: z.uuid().optional() }).parse(req.query);
+  res.json(
+    await query(
+      `WITH s AS (SELECT slot_interval_min AS step FROM settings),
+       win AS (
+         SELECT p.id AS pid, p.name,
+                tstzrange(($1::date + w.start_time) AT TIME ZONE $3, ($1::date + w.end_time) AT TIME ZONE $3) AS r
+         FROM working_hours w
+         JOIN professionals p ON p.id = w.professional_id AND p.active
+         WHERE w.weekday = extract(dow FROM $1::date) AND ($2::uuid IS NULL OR p.id = $2)
+       ),
+       free AS (
+         SELECT win.pid, win.name,
+                tstzmultirange(win.r)
+                - coalesce((SELECT range_agg(tstzrange(a.starts_at, a.ends_at)) FROM appointments a
+                            WHERE a.professional_id = win.pid AND a.status IN ('booked', 'completed')
+                              AND tstzrange(a.starts_at, a.ends_at) && win.r), '{}')
+                - coalesce((SELECT range_agg(tstzrange(t.starts_at, t.ends_at)) FROM time_off t
+                            WHERE t.professional_id = win.pid
+                              AND tstzrange(t.starts_at, t.ends_at) && win.r), '{}')
+                -- o que já passou, arredondado para o próximo passo da agenda
+                - tstzmultirange(tstzrange(NULL, to_timestamp(ceil(extract(epoch FROM now()) / (s.step * 60)) * s.step * 60)))
+                AS m
+         FROM win, s
+       )
+       SELECT free.pid AS "professionalId", free.name AS "professionalName",
+              to_char(t AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startsAt",
+              to_char((t + make_interval(mins => s.step)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "endsAt",
+              to_char(t AT TIME ZONE $3, 'HH24:MI') AS time,
+              to_char((t + make_interval(mins => s.step)) AT TIME ZONE $3, 'HH24:MI') AS "endTime"
+       FROM free, s, unnest(free.m) g,
+            LATERAL generate_series(lower(g), upper(g) - make_interval(mins => s.step), make_interval(mins => s.step)) t
+       ORDER BY t, free.name`,
+      [q.date, q.professionalId ?? null, config.timezone],
+    ),
+  );
+});
+
 // ---------- Usuários ----------
 scheduleRouter.get('/admin/users', requireAdmin, async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -297,10 +447,31 @@ scheduleRouter.get('/admin/users', requireAdmin, async (req, res) => {
     await query(
       `SELECT id, name, email, phone, role, created_at AS "createdAt" FROM users
        WHERE $1 = '' OR name ILIKE '%' || $1 || '%' OR email ILIKE '%' || $1 || '%'
+          OR ($2 <> '' AND phone LIKE '%' || $2 || '%')
        ORDER BY role, name LIMIT 100`,
-      [q],
+      [q, q.replace(/\D/g, '').length >= 4 ? q.replace(/\D/g, '') : ''],
     ),
   );
+});
+
+/** Admin cadastra uma cliente na hora (ex.: marcou pelo WhatsApp e não tem conta no app). */
+scheduleRouter.post('/admin/clients', requireAdmin, async (req, res) => {
+  const b = z
+    .object({
+      name: nameSchema,
+      phone: optionalPhoneSchema,
+      email: z.union([z.literal(''), emailSchema]).nullish().transform((v) => v || null),
+    })
+    .parse(req.body);
+  if (!b.phone && !b.email) throw new HttpError(400, 'Informe o WhatsApp ou o e-mail da cliente');
+  if (b.email && (await one('SELECT 1 FROM users WHERE email = $1', [b.email]))) {
+    throw new HttpError(409, 'Já existe uma cliente com esse e-mail');
+  }
+  const row = await one(
+    `INSERT INTO users (name, email, phone) VALUES ($1, $2, $3) RETURNING id, name, email, phone, role`,
+    [b.name, b.email, b.phone],
+  );
+  res.status(201).json(row);
 });
 
 scheduleRouter.patch('/admin/users/:id', requireAdmin, async (req, res) => {
