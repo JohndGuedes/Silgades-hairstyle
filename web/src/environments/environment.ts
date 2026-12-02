@@ -1,5 +1,5 @@
-// Produção (Vercel). Troque pela URL pública do seu túnel apontando para a API.
+// Produção (Vercel, em silguedes.com.br). A API chega pelo Cloudflare Tunnel.
 export const environment = {
-  apiUrl: 'https://api.seu-dominio.com',
+  apiUrl: 'https://api.silguedes.com.br',
   timezone: 'America/Sao_Paulo',
 };

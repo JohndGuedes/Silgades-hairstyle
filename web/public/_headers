@@ -1,0 +1,8 @@
+# Cloudflare Pages: o service worker e o manifesto dele nunca podem vir do cache,
+# senão o app instalado demora a receber versões novas.
+/ngsw-worker.js
+  Cache-Control: no-cache
+/ngsw.json
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache

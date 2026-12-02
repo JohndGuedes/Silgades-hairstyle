@@ -3,7 +3,7 @@
 PWA mobile para agendamento em salão de beleza. Admins configuram serviços, equipe, jornadas e folgas. Clientes escolhem serviço → profissional → dia → horário e reservam.
 
 ```
-web/   Angular 22 (PWA, standalone, signals)  → hospedado no Vercel
+web/   Angular 22 (PWA, standalone, signals)  → hospedado no Cloudflare Pages
 api/   Node 24 + Express 5 + PostgreSQL        → roda na sua máquina
        └─ exposto à internet por um túnel (Cloudflare Tunnel)
 ```
@@ -50,27 +50,39 @@ Os horários livres são calculados no Postgres (`api/src/availability.ts`): jor
 
 ### 1. API pela internet (Cloudflare Tunnel)
 
-Use um **túnel nomeado** com domínio fixo. O "quick tunnel" (`cloudflared tunnel --url`) muda de URL a cada execução e quebraria o frontend.
+A API fica em `https://api.silguedes.com.br` por um túnel **gerenciado pelo painel** da Cloudflare
+(Networking → Tunnels → `salao-api`), com a rota pública `api.silguedes.com.br → http://localhost:3333`.
 
-```bash
-cloudflared tunnel login                         # precisa de um domínio na Cloudflare
-cloudflared tunnel create salao-api
-cloudflared tunnel route dns salao-api api.seudominio.com
-cloudflared tunnel run --url http://localhost:3333 salao-api
+Neste PC o túnel roda como o serviço do Windows **`CloudflaredSalao`** (liga junto com o Windows e
+reinicia sozinho se cair). O token fica em `C:\ProgramData\cloudflared-salao\token`. Para instalar de novo
+(PowerShell como administrador):
+
+```powershell
+New-Service -Name CloudflaredSalao -DisplayName 'Cloudflared - Salao (silguedes)' -StartupType Automatic `
+  -BinaryPathName '"C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --no-autoupdate run --token-file C:\ProgramData\cloudflared-salao\token'
+sc.exe failure CloudflaredSalao reset= 86400 actions= restart/5000/restart/5000/restart/5000
+Start-Service CloudflaredSalao
 ```
 
-Para subir junto com o Windows: `cloudflared service install` (veja a documentação da Cloudflare).
+Não use `cloudflared service install`: ele cria um serviço chamado `Cloudflared`, que já é usado por outro
+túnel nesta máquina.
 
-### 2. Frontend no Vercel
+### 2. Frontend no Cloudflare Pages
 
-1. Em `web/src/environments/environment.ts`, coloque a URL do túnel em `apiUrl` (ex.: `https://api.seudominio.com`).
-2. Em `api/.env`, adicione o domínio do Vercel em `CORS_ORIGINS` e reinicie a API.
-3. No Vercel, importe o repositório com **Root Directory = `web`**. O `web/vercel.json` já define build, saída e rewrites de SPA.
+1. `web/src/environments/environment.ts` já aponta `apiUrl` para `https://api.silguedes.com.br`.
+2. `CORS_ORIGINS` no `api/.env` precisa ter `https://silguedes.com.br` e `https://www.silguedes.com.br`.
+3. No Cloudflare: Workers & Pages → Create → Pages → conectar o GitHub e escolher este repositório:
+   - Framework preset: **None** · Build command: `npm run build` · Build output: `dist/web/browser`
+   - Root directory: `web` (a versão do Node vem de `web/.node-version`)
+4. Em Custom domains do projeto, adicione `silguedes.com.br` e `www.silguedes.com.br`.
+
+Como não existe `404.html`, o Pages já trata o app como SPA (rotas desconhecidas voltam para o `index.html`).
+`web/public/_headers` impede que o service worker do PWA fique preso no cache.
 
 ### 3. Login com Google (opcional)
 
 1. No Google Cloud Console → APIs e serviços → Credenciais → *ID do cliente OAuth* do tipo **Aplicativo Web**.
-2. Em *Origens JavaScript autorizadas*, adicione `http://localhost:4300` e o domínio do Vercel.
+2. Em *Origens JavaScript autorizadas*, adicione `http://localhost:4300`, `https://silguedes.com.br` e `https://www.silguedes.com.br`.
 3. Coloque o Client ID em `GOOGLE_CLIENT_ID` no `api/.env` e reinicie a API. O botão aparece sozinho nas telas de login e cadastro.
 
 ## Em produção
