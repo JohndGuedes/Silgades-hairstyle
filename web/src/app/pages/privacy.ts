@@ -4,6 +4,57 @@ import { Router } from '@angular/router';
 import { Catalog } from '../core/catalog';
 import { Icon } from '../ui/icon';
 
+/** Estilo das páginas legais (privacidade e termos). */
+export const LEGAL_STYLES = `
+    :host {
+      display: block;
+      min-height: 100dvh;
+      background: var(--bg);
+    }
+    .page {
+      width: min(680px, 100%);
+      margin: 0 auto;
+      padding: calc(env(safe-area-inset-top) + 1rem) 1.25rem calc(env(safe-area-inset-bottom) + 3rem);
+      line-height: 1.6;
+    }
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      margin: 0 0 1rem -0.4rem;
+      padding: 0.4rem;
+      border: 0;
+      background: none;
+      color: var(--text);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .back app-icon {
+      width: 18px;
+      height: 18px;
+    }
+    h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.6rem;
+      line-height: 1.2;
+    }
+    h2 {
+      margin: 1.75rem 0 0.4rem;
+      font-size: 1.05rem;
+    }
+    p,
+    ul {
+      margin: 0 0 0.75rem;
+    }
+    ul {
+      padding-left: 1.2rem;
+    }
+    li + li {
+      margin-top: 0.35rem;
+    }
+`;
+
 /** Política de privacidade (pública: o Google e as clientes acessam sem login). */
 @Component({
   selector: 'app-privacy',
@@ -75,55 +126,7 @@ import { Icon } from '../ui/icon';
       <p>Se esta política mudar, a nova versão aparece nesta página com a data atualizada.</p>
     </main>
   `,
-  styles: `
-    :host {
-      display: block;
-      min-height: 100dvh;
-      background: var(--bg);
-    }
-    .page {
-      width: min(680px, 100%);
-      margin: 0 auto;
-      padding: calc(env(safe-area-inset-top) + 1rem) 1.25rem calc(env(safe-area-inset-bottom) + 3rem);
-      line-height: 1.6;
-    }
-    .back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.25rem;
-      margin: 0 0 1rem -0.4rem;
-      padding: 0.4rem;
-      border: 0;
-      background: none;
-      color: var(--text);
-      font: inherit;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .back app-icon {
-      width: 18px;
-      height: 18px;
-    }
-    h1 {
-      margin: 0 0 0.25rem;
-      font-size: 1.6rem;
-      line-height: 1.2;
-    }
-    h2 {
-      margin: 1.75rem 0 0.4rem;
-      font-size: 1.05rem;
-    }
-    p,
-    ul {
-      margin: 0 0 0.75rem;
-    }
-    ul {
-      padding-left: 1.2rem;
-    }
-    li + li {
-      margin-top: 0.35rem;
-    }
-  `,
+  styles: LEGAL_STYLES,
 })
 export class Privacy {
   private location = inject(Location);

@@ -98,7 +98,9 @@ function loadAppleJs(): Promise<void> {
         <div class="error-box" role="alert">{{ error() }}</div>
       }
 
-      <a class="privacy" routerLink="/privacidade">Política de privacidade</a>
+      <p class="legal">
+        <a routerLink="/termos">Termos de uso</a> · <a routerLink="/privacidade">Privacidade</a>
+      </p>
     </div>
     }
 
@@ -600,11 +602,14 @@ function loadAppleJs(): Promise<void> {
       height: 17px;
       flex: none;
     }
-    .privacy {
+    .legal {
       justify-self: center;
-      margin-top: 0.25rem;
+      margin: 0.25rem 0 0;
       color: var(--muted);
       font-size: 0.78rem;
+    }
+    .legal a {
+      color: inherit;
       text-decoration: underline;
       text-underline-offset: 2px;
     }
