@@ -12,6 +12,8 @@ export const routes: Routes = [
     canActivate: [guestGuard],
     loadComponent: () => import('./pages/welcome').then((m) => m.Welcome),
   },
+  // Pública: o Google exige o link e as clientes podem ler sem entrar.
+  { path: 'privacidade', loadComponent: () => import('./pages/privacy').then((m) => m.Privacy) },
   {
     path: '',
     component: Shell,
