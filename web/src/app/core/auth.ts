@@ -54,7 +54,10 @@ export class Auth {
   readonly token = signal<string | null>(sessionStore()?.getItem(TOKEN_KEY) ?? null);
   readonly user = signal<User | null>(readUser());
   readonly isLoggedIn = computed(() => !!this.token());
+  /** Admin do sistema: tudo, inclusive usuários, cargos e logs. */
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
+  /** Equipe do salão (dona ou admin): agenda e gestão do salão. */
+  readonly isStaff = computed(() => this.user()?.role === 'admin' || this.user()?.role === 'owner');
 
   constructor() {
     // Atualiza os dados do usuário (ex.: virou admin) sem bloquear a abertura do app.
@@ -94,7 +97,9 @@ export class Auth {
     (sessionStore() ?? localStorage).setItem(USER_KEY, JSON.stringify(user));
   }
 
-  logout() {
+  /** `server`: também encerra a sessão no servidor (não quando ela já caiu, ex.: 401). */
+  logout(server = true) {
+    if (server && this.token()) this.api.logout().catch(() => {});
     for (const store of [localStorage, sessionStorage]) {
       store.removeItem(TOKEN_KEY);
       store.removeItem(USER_KEY);
@@ -105,7 +110,7 @@ export class Auth {
   }
 
   homeUrl() {
-    return this.isAdmin() ? '/admin/agenda' : '/inicio';
+    return this.isStaff() ? '/admin/agenda' : '/inicio';
   }
 
   private start(session: Session, method: LoginMethod, remember = true) {
@@ -140,7 +145,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const request = token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
   return next(request).pipe(
     catchError((err) => {
-      if (err.status === 401 && token) auth.logout();
+      if (err.status === 401 && token) auth.logout(false);
       return throwError(() => err);
     }),
   );
@@ -151,6 +156,13 @@ export const authGuard: CanActivateFn = () => {
   return auth.isLoggedIn() || inject(Router).parseUrl('/bem-vindo');
 };
 
+/** Telas da dona e do admin. */
+export const staffGuard: CanActivateFn = () => {
+  const auth = inject(Auth);
+  return auth.isStaff() || inject(Router).parseUrl(auth.homeUrl());
+};
+
+/** Telas só do admin do sistema. */
 export const adminGuard: CanActivateFn = () => {
   const auth = inject(Auth);
   return auth.isAdmin() || inject(Router).parseUrl(auth.homeUrl());

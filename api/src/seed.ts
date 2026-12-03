@@ -8,11 +8,11 @@ if (!email || !password) throw new Error('Defina ADMIN_EMAIL e ADMIN_PASSWORD no
 
 const hash = await bcrypt.hash(password, 10);
 await query(
-  `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'admin')
-   ON CONFLICT (email) DO UPDATE SET role = 'admin'`,
+  `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'owner')
+   ON CONFLICT (email_key(email::text)) DO UPDATE SET role = CASE WHEN users.role = 'admin' THEN 'admin' ELSE 'owner' END`,
   [name, email, hash],
 );
-console.log(`✔ Admin pronto: ${email}`);
+console.log(`✔ Conta da dona pronta: ${email}`);
 
 // Dados de exemplo apenas se o catálogo estiver vazio.
 const hasServices = await one('SELECT 1 FROM services LIMIT 1');

@@ -15,6 +15,7 @@ import { LEGAL_STYLES } from './privacy';
         <app-icon name="chevron-left" /> Voltar
       </button>
 
+      <img class="mark" src="logo/logo.webp" alt="" width="64" height="64" />
       <h1>Termos de uso</h1>
       <p class="muted">{{ name() }} · atualizados em 2 de dezembro de 2026</p>
 

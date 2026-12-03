@@ -1,4 +1,141 @@
-export type Role = 'admin' | 'client';
+/** admin: tudo (usuários, cargos, logs, dados). owner: a dona (agenda e o salão). client: cliente. */
+export type Role = 'admin' | 'owner' | 'client';
+
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', owner: 'Dona', client: 'Cliente' };
+
+/** Usuário visto pelo admin (Sistema > Usuários). */
+export interface SystemUser extends User {
+  createdAt: string;
+  lastLoginAt: string | null;
+  hasPassword: boolean;
+  hasGoogle: boolean;
+  hasApple: boolean;
+  appointments?: number;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  userId?: string | null;
+  userName?: string | null;
+  userRole?: Role | null;
+  action: string;
+  target: string | null;
+  details: Record<string, unknown> | null;
+  ip: string | null;
+  userAgent: string | null;
+}
+
+export interface SystemUserDetail extends SystemUser {
+  systemAdmin: boolean;
+  stats: {
+    total: number;
+    upcoming: number;
+    completed: number;
+    cancelled: number;
+    noShow: number;
+    spentCents: number;
+    lastVisit: string | null;
+  };
+  logs: AuditEntry[];
+  sessions: SessionInfo[];
+}
+
+export interface SystemStats {
+  users: {
+    total: number;
+    clients: number;
+    owners: number;
+    admins: number;
+    new30d: number;
+    active7d: number;
+    google: number;
+    password: number;
+    noLogin: number;
+  };
+  appointments: {
+    upcoming: number;
+    done30d: number;
+    cancelled30d: number;
+    noShow30d: number;
+    revenue30dCents: number;
+    upcomingCents: number;
+    created30d: number;
+  };
+  topServices: { name: string; n: number }[];
+  logins7d: { ok: number; failed: number };
+}
+
+export type LogKind = 'login' | 'agenda' | 'salao' | 'usuarios';
+
+/** Um aparelho conectado (cada login abre uma sessão). */
+export interface SessionInfo {
+  id: string;
+  userId?: string;
+  userName?: string;
+  userRole?: Role;
+  method: string | null;
+  remember?: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt?: string;
+  revokedAt?: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  active?: boolean;
+  /** É a sessão deste aparelho. */
+  current: boolean;
+}
+
+export interface SecurityInfo {
+  failedByIp: { ip: string | null; n: number; last: string; users: string[] | null }[];
+  statuses24h: { unauthorized: number; forbidden: number; rateLimited: number; serverErrors: number };
+  topIps24h: { ip: string | null; n: number; users: number; errors: number; last: string }[];
+}
+
+export interface RequestEntry {
+  id: number;
+  at: string;
+  method: string;
+  path: string;
+  route: string | null;
+  status: number;
+  ms: number;
+  userId: string | null;
+  userName: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  error: string | null;
+}
+
+export interface TrafficInfo {
+  hours: { hour: string; at: string; n: number; errors: number }[];
+  totals: { n: number; ips: number; users: number; avgMs: number; p95Ms: number; errors: number; clientErrors: number };
+  routes: { method: string; route: string; n: number; avgMs: number; p95Ms: number; errors: number }[];
+}
+
+export interface ServerInfo {
+  api: {
+    startedAt: string;
+    uptimeSec: number;
+    node: string;
+    platform: string;
+    pid: number;
+    memoryMb: { rss: number; heapUsed: number };
+    now: string;
+  };
+  db: { version: string; sizeBytes: number; pingMs: number; connections: number; timezone: string; now: string };
+  tables: { name: string; rows: number; size: number }[];
+  migrations: { name: string; appliedAt: string }[];
+  config: {
+    salonTimezone: string;
+    corsOrigins: string[];
+    googleLogin: boolean;
+    appleLogin: boolean;
+    email: boolean;
+    systemAdmin: boolean;
+  };
+}
 
 export interface User {
   id: string;
@@ -102,4 +239,6 @@ export interface Settings {
   maxDaysAhead: number;
   cancelLimitMin: number;
   timezone: string;
+  /** Responsável pelos dados (LGPD), vindo do servidor. */
+  privacy?: { controller: string | null; email: string | null };
 }

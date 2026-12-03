@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { one, query, transaction } from '../db.js';
 import { config } from '../config.js';
 import { HttpError } from '../http.js';
-import { requireAdmin, requireAuth } from '../auth.js';
+import { isStaff, requireStaff, requireAuth } from '../auth.js';
 import { findDayLoad, findSlots, localDate } from '../availability.js';
+import { audit, apptLabel } from '../audit.js';
 import { emailSchema, nameSchema, optionalPhoneSchema } from '../validation.js';
 
 export const scheduleRouter = Router();
@@ -39,10 +40,14 @@ const SETTINGS_FIELDS = `salon_name AS "salonName", slot_interval_min AS "slotIn
   min_advance_min AS "minAdvanceMin", max_days_ahead AS "maxDaysAhead", cancel_limit_min AS "cancelLimitMin"`;
 
 scheduleRouter.get('/settings', async (_req, res) => {
-  res.json({ ...(await one(`SELECT ${SETTINGS_FIELDS} FROM settings`)), timezone: config.timezone });
+  res.json({
+    ...(await one(`SELECT ${SETTINGS_FIELDS} FROM settings`)),
+    timezone: config.timezone,
+    privacy: { controller: config.privacyController || null, email: config.privacyEmail || null },
+  });
 });
 
-scheduleRouter.put('/admin/settings', requireAdmin, async (req, res) => {
+scheduleRouter.put('/admin/settings', requireStaff, async (req, res) => {
   const s = z
     .object({
       salonName: z.string().trim().min(1).max(100),
@@ -57,11 +62,12 @@ scheduleRouter.put('/admin/settings', requireAdmin, async (req, res) => {
        max_days_ahead = $4, cancel_limit_min = $5 RETURNING ${SETTINGS_FIELDS}`,
     [s.salonName, s.slotIntervalMin, s.minAdvanceMin, s.maxDaysAhead, s.cancelLimitMin],
   );
+  audit(req, 'settings_update', { details: s });
   res.json({ ...row, timezone: config.timezone });
 });
 
 // ---------- Jornada semanal ----------
-scheduleRouter.get('/admin/professionals/:id/hours', requireAdmin, async (req, res) => {
+scheduleRouter.get('/admin/professionals/:id/hours', requireStaff, async (req, res) => {
   res.json(
     await query(
       `SELECT weekday, to_char(start_time, 'HH24:MI') AS start, to_char(end_time, 'HH24:MI') AS "end"
@@ -71,7 +77,7 @@ scheduleRouter.get('/admin/professionals/:id/hours', requireAdmin, async (req, r
   );
 });
 
-scheduleRouter.put('/admin/professionals/:id/hours', requireAdmin, async (req, res) => {
+scheduleRouter.put('/admin/professionals/:id/hours', requireStaff, async (req, res) => {
   const hours = z
     .array(z.object({ weekday: z.number().int().min(0).max(6), start: timeStr, end: timeStr }))
     .max(50)
@@ -96,11 +102,13 @@ scheduleRouter.put('/admin/professionals/:id/hours', requireAdmin, async (req, r
       );
     }
   });
+  const pro = await one('SELECT name FROM professionals WHERE id = $1', [req.params.id]);
+  audit(req, 'hours_update', { target: pro?.name, details: { intervals: hours.length } });
   res.status(204).end();
 });
 
 // ---------- Bloqueios (folgas, férias) ----------
-scheduleRouter.get('/admin/professionals/:id/time-off', requireAdmin, async (req, res) => {
+scheduleRouter.get('/admin/professionals/:id/time-off', requireStaff, async (req, res) => {
   res.json(
     await query(
       `SELECT id, reason,
@@ -112,7 +120,7 @@ scheduleRouter.get('/admin/professionals/:id/time-off', requireAdmin, async (req
   );
 });
 
-scheduleRouter.post('/admin/professionals/:id/time-off', requireAdmin, async (req, res) => {
+scheduleRouter.post('/admin/professionals/:id/time-off', requireStaff, async (req, res) => {
   const b = z
     .object({ start: localDateTime, end: localDateTime, reason: z.string().trim().max(200).nullish() })
     .parse(req.body);
@@ -122,11 +130,18 @@ scheduleRouter.post('/admin/professionals/:id/time-off', requireAdmin, async (re
      VALUES ($1, $2::timestamp AT TIME ZONE $5, $3::timestamp AT TIME ZONE $5, $4) RETURNING id`,
     [req.params.id, b.start, b.end, b.reason || null, config.timezone],
   );
+  const pro = await one('SELECT name FROM professionals WHERE id = $1', [req.params.id]);
+  audit(req, 'time_off_create', { target: pro?.name, details: b });
   res.status(201).json({ id: row.id, ...b });
 });
 
-scheduleRouter.delete('/admin/time-off/:id', requireAdmin, async (req, res) => {
-  await query('DELETE FROM time_off WHERE id = $1', [req.params.id]);
+scheduleRouter.delete('/admin/time-off/:id', requireStaff, async (req, res) => {
+  const off = await one(
+    `DELETE FROM time_off t USING professionals p WHERE t.id = $1 AND p.id = t.professional_id
+     RETURNING p.name, to_char(t.starts_at AT TIME ZONE $2, 'DD/MM HH24:MI') AS start`,
+    [req.params.id, config.timezone],
+  );
+  if (off) audit(req, 'time_off_delete', { target: off.name, details: { start: off.start } });
   res.status(204).end();
 });
 
@@ -185,7 +200,7 @@ scheduleRouter.post('/appointments', requireAuth, async (req, res) => {
     `SELECT count(*)::int AS n FROM appointments WHERE client_id = $1 AND status = 'booked' AND starts_at > now()`,
     [req.user!.id],
   );
-  if (req.user!.role !== 'admin' && active.n >= 3) {
+  if (!isStaff(req.user!.role) && active.n >= 3) {
     throw new HttpError(409, 'Você já tem 3 agendamentos futuros. Cancele um para marcar outro.');
   }
 
@@ -197,6 +212,7 @@ scheduleRouter.post('/appointments', requireAuth, async (req, res) => {
      RETURNING id`,
     [req.user!.id, b.professionalId, b.serviceId, b.startsAt, b.notes || null],
   );
+  audit(req, 'appointment_create', { target: await apptLabel(row.id) });
   const [appt] = await apptQuery('WHERE a.id = $1', [row.id]);
   res.status(201).json(appt);
 });
@@ -221,13 +237,14 @@ scheduleRouter.post('/appointments/:id/cancel', requireAuth, async (req, res) =>
      FROM appointments a, settings st WHERE a.id = $1`,
     [req.params.id],
   );
-  const isAdmin = req.user!.role === 'admin';
+  const isAdmin = isStaff(req.user!.role);
   if (!appt || (!isAdmin && appt.client_id !== req.user!.id)) throw new HttpError(404, 'Agendamento não encontrado');
   if (appt.status !== 'booked') throw new HttpError(409, 'Este agendamento não pode ser cancelado');
   if (!isAdmin && appt.too_late) {
     throw new HttpError(409, 'Prazo para cancelamento online encerrado. Entre em contato com o salão.');
   }
   await query(`UPDATE appointments SET status = 'cancelled' WHERE id = $1`, [req.params.id]);
+  audit(req, 'appointment_cancel', { target: await apptLabel(String(req.params.id)) });
   const [updated] = await apptQuery('WHERE a.id = $1', [req.params.id]);
   res.json(updated);
 });
@@ -242,7 +259,7 @@ scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res
      FROM appointments a, settings st WHERE a.id = $1`,
     [id],
   );
-  const isAdmin = req.user!.role === 'admin';
+  const isAdmin = isStaff(req.user!.role);
   if (!appt || (!isAdmin && appt.client_id !== req.user!.id)) throw new HttpError(404, 'Agendamento não encontrado');
   if (appt.status !== 'booked') throw new HttpError(409, 'Este agendamento não pode ser remarcado');
   if (!isAdmin && appt.too_late) {
@@ -265,12 +282,13 @@ scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res
      FROM services s WHERE s.id = a.service_id AND a.id = $1`,
     [id, b.startsAt],
   );
+  audit(req, 'appointment_reschedule', { target: await apptLabel(id) });
   const [updated] = await apptQuery('WHERE a.id = $1', [id]);
   res.json(updated);
 });
 
 // ---------- Agenda do admin ----------
-scheduleRouter.get('/admin/appointments', requireAdmin, async (req, res) => {
+scheduleRouter.get('/admin/appointments', requireStaff, async (req, res) => {
   const q = z
     .object({ from: dateStr, to: dateStr.optional(), professionalId: z.uuid().optional() })
     .parse(req.query);
@@ -284,16 +302,17 @@ scheduleRouter.get('/admin/appointments', requireAdmin, async (req, res) => {
   );
 });
 
-scheduleRouter.patch('/admin/appointments/:id', requireAdmin, async (req, res) => {
+scheduleRouter.patch('/admin/appointments/:id', requireStaff, async (req, res) => {
   const b = z.object({ status: z.enum(['booked', 'cancelled', 'completed', 'no_show']) }).parse(req.body);
   const row = await one('UPDATE appointments SET status = $2 WHERE id = $1 RETURNING id', [req.params.id, b.status]);
   if (!row) throw new HttpError(404, 'Agendamento não encontrado');
+  audit(req, 'appointment_status', { target: await apptLabel(String(req.params.id)), details: { status: b.status } });
   const [appt] = await apptQuery('WHERE a.id = $1', [req.params.id]);
   res.json(appt);
 });
 
 /** Horários livres para o admin marcar (sem antecedência mínima nem limite de dias). */
-scheduleRouter.get('/admin/availability', requireAdmin, async (req, res) => {
+scheduleRouter.get('/admin/availability', requireStaff, async (req, res) => {
   const q = z
     .object({ professionalId: z.uuid(), serviceId: z.uuid(), date: dateStr, ignoreId: z.uuid().optional() })
     .parse(req.query);
@@ -302,7 +321,7 @@ scheduleRouter.get('/admin/availability', requireAdmin, async (req, res) => {
 });
 
 /** Admin marca um horário em nome de uma cliente. */
-scheduleRouter.post('/admin/appointments', requireAdmin, async (req, res) => {
+scheduleRouter.post('/admin/appointments', requireStaff, async (req, res) => {
   const b = z
     .object({
       clientId: z.uuid(),
@@ -329,14 +348,17 @@ scheduleRouter.post('/admin/appointments', requireAdmin, async (req, res) => {
      RETURNING id`,
     [b.clientId, b.professionalId, b.serviceId, b.startsAt, b.notes || null],
   );
+  audit(req, 'appointment_create', { target: await apptLabel(row.id), details: { byStaff: true } });
   const [appt] = await apptQuery('WHERE a.id = $1', [row.id]);
   res.status(201).json(appt);
 });
 
 /** Apaga da agenda um agendamento cancelado. Os demais status não podem ser apagados. */
-scheduleRouter.delete('/admin/appointments/:id', requireAdmin, async (req, res) => {
+scheduleRouter.delete('/admin/appointments/:id', requireStaff, async (req, res) => {
   const id = z.uuid().parse(req.params.id);
+  const label = await apptLabel(id);
   const row = await one(`DELETE FROM appointments WHERE id = $1 AND status = 'cancelled' RETURNING id`, [id]);
+  if (row) audit(req, 'appointment_delete', { target: label });
   if (!row) throw new HttpError(404, 'Só dá para remover agendamentos cancelados');
   res.status(204).end();
 });
@@ -347,7 +369,7 @@ scheduleRouter.delete('/admin/appointments/:id', requireAdmin, async (req, res) 
  * para o anel bater com os "horários vazios" (anel cheio = nada mais para marcar hoje).
  * Não depende de serviço. `professionalId` opcional (senão, a equipe toda).
  */
-scheduleRouter.get('/admin/occupancy', requireAdmin, async (req, res) => {
+scheduleRouter.get('/admin/occupancy', requireStaff, async (req, res) => {
   const q = z
     .object({ from: dateStr, to: dateStr, professionalId: z.uuid().optional() })
     .parse(req.query);
@@ -401,7 +423,7 @@ scheduleRouter.get('/admin/occupancy', requireAdmin, async (req, res) => {
  * Horários livres de um dia na agenda do admin: jornada − agendamentos − folgas − o que já passou,
  * fatiado no passo da agenda (um item por horário, ex.: 13:00, 13:15...). `professionalId` opcional.
  */
-scheduleRouter.get('/admin/free', requireAdmin, async (req, res) => {
+scheduleRouter.get('/admin/free', requireStaff, async (req, res) => {
   const q = z.object({ date: dateStr, professionalId: z.uuid().optional() }).parse(req.query);
   res.json(
     await query(
@@ -441,7 +463,7 @@ scheduleRouter.get('/admin/free', requireAdmin, async (req, res) => {
 });
 
 // ---------- Usuários ----------
-scheduleRouter.get('/admin/users', requireAdmin, async (req, res) => {
+scheduleRouter.get('/admin/users', requireStaff, async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   res.json(
     await query(
@@ -455,7 +477,7 @@ scheduleRouter.get('/admin/users', requireAdmin, async (req, res) => {
 });
 
 /** Admin cadastra uma cliente na hora (ex.: marcou pelo WhatsApp e não tem conta no app). */
-scheduleRouter.post('/admin/clients', requireAdmin, async (req, res) => {
+scheduleRouter.post('/admin/clients', requireStaff, async (req, res) => {
   const b = z
     .object({
       name: nameSchema,
@@ -464,25 +486,14 @@ scheduleRouter.post('/admin/clients', requireAdmin, async (req, res) => {
     })
     .parse(req.body);
   if (!b.phone && !b.email) throw new HttpError(400, 'Informe o WhatsApp ou o e-mail da cliente');
-  if (b.email && (await one('SELECT 1 FROM users WHERE email = $1', [b.email]))) {
+  if (b.email && (await one('SELECT 1 FROM users WHERE email_key(email::text) = email_key($1)', [b.email]))) {
     throw new HttpError(409, 'Já existe uma cliente com esse e-mail');
   }
   const row = await one(
     `INSERT INTO users (name, email, phone) VALUES ($1, $2, $3) RETURNING id, name, email, phone, role`,
     [b.name, b.email, b.phone],
   );
+  audit(req, 'client_create', { target: row.name });
   res.status(201).json(row);
 });
 
-scheduleRouter.patch('/admin/users/:id', requireAdmin, async (req, res) => {
-  const b = z.object({ role: z.enum(['admin', 'client']) }).parse(req.body);
-  if (req.params.id === req.user!.id && b.role !== 'admin') {
-    throw new HttpError(400, 'Você não pode remover seu próprio acesso de admin');
-  }
-  const row = await one('UPDATE users SET role = $2 WHERE id = $1 RETURNING id, name, email, phone, role', [
-    req.params.id,
-    b.role,
-  ]);
-  if (!row) throw new HttpError(404, 'Usuário não encontrado');
-  res.json(row);
-});

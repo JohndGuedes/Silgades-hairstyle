@@ -7,6 +7,9 @@ import { errorHandler } from './http.js';
 import { authRouter } from './routes/auth.js';
 import { catalogRouter } from './routes/catalog.js';
 import { scheduleRouter } from './routes/schedule.js';
+import { adminRouter } from './routes/admin.js';
+import { query } from './db.js';
+import { requestLog, scheduleCleanup } from './request-log.js';
 
 const app = express();
 
@@ -14,6 +17,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(helmet());
 app.use(cors({ origin: config.corsOrigins }));
+app.use(requestLog);
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/health', (_req, res) => {
@@ -56,11 +60,25 @@ app.use(
 app.use('/auth', authRouter);
 app.use(catalogRouter);
 app.use(scheduleRouter);
+app.use(adminRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });
 app.use(errorHandler);
+
+// O admin do sistema (SYSTEM_ADMIN_EMAIL) sempre tem o cargo de admin, mesmo se alguém tirar.
+if (config.systemAdminEmail) {
+  const rows = await query(
+    `UPDATE users SET role = 'admin' WHERE email_key(email::text) = email_key($1) AND role <> 'admin' RETURNING id`,
+    [config.systemAdminEmail],
+  );
+  if (rows.length) console.log('Admin do sistema promovido.');
+} else {
+  console.warn('SYSTEM_ADMIN_EMAIL vazio: ninguém vira admin automaticamente.');
+}
+
+scheduleCleanup();
 
 app.listen(config.port, () => {
   console.log(`API rodando em http://localhost:${config.port}`);

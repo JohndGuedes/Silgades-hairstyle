@@ -30,6 +30,12 @@ export const LEGAL_STYLES = `
       font-weight: 700;
       cursor: pointer;
     }
+    .mark {
+      display: block;
+      width: 64px;
+      height: 64px;
+      margin: 0 0 0.5rem;
+    }
     .back app-icon {
       width: 18px;
       height: 18px;
@@ -65,13 +71,21 @@ export const LEGAL_STYLES = `
         <app-icon name="chevron-left" /> Voltar
       </button>
 
+      <img class="mark" src="logo/logo.webp" alt="" width="64" height="64" />
       <h1>Política de privacidade</h1>
-      <p class="muted">{{ name() }} · atualizada em 2 de dezembro de 2026</p>
+      <p class="muted">{{ name() }} · atualizada em 3 de dezembro de 2026</p>
 
       <p>
         Este app serve para você agendar horários no salão {{ name() }}. Aqui explicamos, de forma simples,
         quais dados guardamos, para quê, e como você pode pedir para vê-los ou apagá-los, conforme a
         Lei Geral de Proteção de Dados (LGPD, Lei nº 13.709/2018).
+      </p>
+
+      <h2>Quem cuida dos seus dados</h2>
+      <p>
+        O responsável pelos seus dados (controlador, pela LGPD) e o contato para qualquer assunto de privacidade
+        é <strong>{{ controller() || 'o salão ' + name() }}</strong>@if (email(); as e) {, pelo e-mail
+        <a [href]="'mailto:' + e">{{ e }}</a>}.
       </p>
 
       <h2>Quais dados guardamos</h2>
@@ -109,34 +123,69 @@ export const LEGAL_STYLES = `
         login usada por último. Não usamos cookies de propaganda nem ferramentas de rastreamento.
       </p>
 
+      <h2>Registros de segurança</h2>
+      <p>
+        Para proteger as contas, guardamos quando cada pessoa entra e sai do app, as ações feitas (como
+        agendar ou cancelar), o IP e o tipo de aparelho. Esses registros técnicos ficam guardados por até
+        30 dias, e servem só para segurança e para resolver problemas.
+      </p>
+
       <h2>Por quanto tempo</h2>
       <p>
-        Enquanto sua conta existir. Se você pedir a exclusão, apagamos seu cadastro e seu histórico de
-        agendamentos, exceto o que a lei exigir que seja mantido.
+        Enquanto sua conta existir. Quando você exclui a conta, apagamos na hora seu cadastro e seu
+        histórico de agendamentos, e tiramos dos registros de segurança seu nome, IP e aparelho.
       </p>
 
       <h2>Seus direitos</h2>
-      <p>
-        Você pode, a qualquer momento, pedir para ver, corrigir ou apagar seus dados. Nome e WhatsApp podem
-        ser alterados no próprio app, em Perfil. Para os demais pedidos, inclusive a exclusão da conta, fale
-        com o salão pelo WhatsApp ou pessoalmente.
-      </p>
+      <p>Pela LGPD, você pode, a qualquer momento e sem custo:</p>
+      <ul>
+        <li><strong>Ver e corrigir</strong> seus dados: nome e WhatsApp, em Perfil › Editar meus dados.</li>
+        <li>
+          <strong>Receber uma cópia</strong> de tudo o que guardamos sobre você: em Perfil › Baixar meus dados.
+        </li>
+        <li>
+          <strong>Excluir a conta e os dados</strong>: em Perfil › Excluir minha conta. A exclusão é feita na
+          hora, e os horários marcados são cancelados.
+        </li>
+        <li>
+          <strong>Sair de todos os aparelhos</strong> ou tirar dúvidas: fale com o salão pelo WhatsApp ou
+          pessoalmente.
+        </li>
+      </ul>
+      @if (email(); as e) {
+        <p>
+          Para qualquer pedido sobre seus dados, escreva para <a [href]="'mailto:' + e">{{ e }}</a>. Respondemos
+          em até 15 dias.
+        </p>
+      }
 
       <h2>Mudanças</h2>
       <p>Se esta política mudar, a nova versão aparece nesta página com a data atualizada.</p>
     </main>
   `,
-  styles: LEGAL_STYLES,
+  styles: LEGAL_STYLES + `
+    a {
+      color: var(--accent-text);
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+  `,
 })
 export class Privacy {
   private location = inject(Location);
   private router = inject(Router);
   protected name = signal('Sil Guedes');
+  protected controller = signal<string | null>(null);
+  protected email = signal<string | null>(null);
 
   constructor() {
     inject(Catalog)
       .settings()
-      .then((s) => s.salonName && this.name.set(s.salonName))
+      .then((s) => {
+        if (s.salonName) this.name.set(s.salonName);
+        this.controller.set(s.privacy?.controller ?? null);
+        this.email.set(s.privacy?.email ?? null);
+      })
       .catch(() => {});
   }
 

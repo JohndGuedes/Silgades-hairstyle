@@ -15,6 +15,17 @@ import {
   TimeOff,
   User,
   WorkingHour,
+  AuditEntry,
+  LogKind,
+  Role,
+  SystemStats,
+  SystemUser,
+  SystemUserDetail,
+  SessionInfo,
+  SecurityInfo,
+  RequestEntry,
+  TrafficInfo,
+  ServerInfo,
 } from './models';
 
 export interface Session {
@@ -22,7 +33,7 @@ export interface Session {
   user: User;
 }
 
-type Params = Record<string, string | undefined | null>;
+type Params = Record<string, string | number | undefined | null>;
 
 /** Cliente HTTP da API. Todas as chamadas retornam Promise para uso simples com signals. */
 @Injectable({ providedIn: 'root' })
@@ -32,7 +43,7 @@ export class Api {
 
   private params(p: Params = {}) {
     let params = new HttpParams();
-    for (const [k, v] of Object.entries(p)) if (v) params = params.set(k, v);
+    for (const [k, v] of Object.entries(p)) if (v) params = params.set(k, String(v));
     return params;
   }
   private get<T>(url: string, p?: Params) {
@@ -58,6 +69,12 @@ export class Api {
   register = (data: { name: string; email: string; phone?: string; password: string; remember?: boolean }) =>
     this.post<Session>('/auth/register', data);
   refresh = () => this.post<Session>('/auth/refresh');
+  logout = () => this.post<void>('/auth/logout');
+  /** LGPD: tudo o que o salão guarda sobre a pessoa. */
+  exportMyData = () => this.get<unknown>('/auth/me/export');
+  /** LGPD: exclui a conta e o histórico na hora. */
+  deleteMe = (confirm: string, reason?: string) =>
+    firstValueFrom(this.http.delete<void>(this.base + '/auth/me', { body: { confirm, reason } }));
   forgotPassword = (email: string) => this.post<{ ok: true }>('/auth/forgot', { email });
   verifyResetCode = (email: string, code: string) => this.post<{ ok: true }>('/auth/verify-code', { email, code });
   resetPassword = (data: { email: string; code: string; password: string; remember: boolean }) =>
@@ -127,7 +144,26 @@ export class Api {
   saveSettings = (s: Omit<Settings, 'timezone'>) => this.put<Settings>('/admin/settings', s);
   users = (q?: string) => this.get<User[]>('/admin/users', { q });
   createClient = (data: { name: string; phone?: string; email?: string }) => this.post<User>('/admin/clients', data);
-  setRole = (id: string, role: User['role']) => this.patch<User>(`/admin/users/${id}`, { role });
+
+  // Sistema (só admin)
+  systemUsers = (q?: string, role?: Role) => this.get<SystemUser[]>('/admin/system/users', { q, role });
+  systemUser = (id: string) => this.get<SystemUserDetail>(`/admin/system/users/${id}`);
+  setRole = (id: string, role: Role) => this.patch<SystemUser>(`/admin/system/users/${id}`, { role });
+  mergeUser = (id: string, intoId: string) => this.post<SystemUser>(`/admin/system/users/${id}/merge`, { intoId });
+  deleteUser = (id: string) => this.delete(`/admin/system/users/${id}`);
+  logs = (p: { userId?: string; kind?: LogKind; before?: number; limit?: number } = {}) =>
+    this.get<AuditEntry[]>('/admin/system/logs', p);
+  systemStats = () => this.get<SystemStats>('/admin/system/stats');
+  sessions = (p: { userId?: string; all?: boolean } = {}) =>
+    this.get<SessionInfo[]>('/admin/system/sessions', { userId: p.userId, all: p.all ? '1' : undefined });
+  revokeSession = (id: string) => this.delete(`/admin/system/sessions/${id}`);
+  logoutEverywhere = (userId: string) =>
+    this.post<{ revoked: number }>(`/admin/system/users/${userId}/logout-all`, {});
+  security = () => this.get<SecurityInfo>('/admin/system/security');
+  requests = (p: { only?: 'errors' | 'server'; q?: string; userId?: string; before?: number; limit?: number } = {}) =>
+    this.get<RequestEntry[]>('/admin/system/requests', p);
+  traffic = () => this.get<TrafficInfo>('/admin/system/traffic');
+  serverInfo = () => this.get<ServerInfo>('/admin/system/server');
 }
 
 /** Extrai uma mensagem amigável de um erro HTTP. */

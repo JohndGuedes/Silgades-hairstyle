@@ -1,9 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../core/api';
-import { Auth } from '../../core/auth';
 import { formatPhone, initials, whatsappLink } from '../../core/format';
-import { User } from '../../core/models';
+import { ROLE_LABEL, User } from '../../core/models';
 import { Toast } from '../../core/toast';
 
 @Component({
@@ -12,7 +11,7 @@ import { Toast } from '../../core/toast';
   template: `
     <div class="page">
       <div class="page-head"><h1>Clientes</h1></div>
-      <input type="search" placeholder="Buscar por nome ou e-mail" aria-label="Buscar" [(ngModel)]="q"
+      <input type="search" placeholder="Buscar por nome, e-mail ou WhatsApp" aria-label="Buscar" [(ngModel)]="q"
         (ngModelChange)="search()" />
 
       @if (items() === null) {
@@ -25,7 +24,7 @@ import { Toast } from '../../core/toast';
               <div class="grow">
                 <div class="title">
                   {{ u.name }}
-                  @if (u.role === 'admin') { <span class="chip">admin</span> }
+                  @if (u.role !== 'client') { <span class="chip">{{ roleLabel[u.role] }}</span> }
                 </div>
                 <div class="muted small ellipsis">{{ u.email }}</div>
                 @if (u.phone) {
@@ -38,11 +37,6 @@ import { Toast } from '../../core/toast';
                   </div>
                 }
               </div>
-              @if (u.id !== me()) {
-                <button class="btn ghost sm" type="button" (click)="toggleRole(u)">
-                  {{ u.role === 'admin' ? 'Remover admin' : 'Tornar admin' }}
-                </button>
-              }
             </div>
           } @empty {
             <p class="card empty">Nenhum usuário encontrado.</p>
@@ -72,8 +66,7 @@ export class Users {
   protected initials = initials;
   protected wa = whatsappLink;
   protected fmtPhone = formatPhone;
-  private auth = inject(Auth);
-  protected me = computed(() => this.auth.user()?.id);
+  protected roleLabel = ROLE_LABEL;
   protected items = signal<User[] | null>(null);
   protected q = '';
   private timer?: ReturnType<typeof setTimeout>;
@@ -92,18 +85,6 @@ export class Users {
       this.items.set(await this.api.users(this.q));
     } catch (e) {
       this.items.set([]);
-      this.toast.error(errorMessage(e));
-    }
-  }
-
-  protected async toggleRole(u: User) {
-    const role = u.role === 'admin' ? 'client' : 'admin';
-    const msg = role === 'admin' ? `Dar acesso de administrador para ${u.name}?` : `Remover acesso de admin de ${u.name}?`;
-    if (!confirm(msg)) return;
-    try {
-      const updated = await this.api.setRole(u.id, role);
-      this.items.update((list) => list!.map((x) => (x.id === u.id ? updated : x)));
-    } catch (e) {
       this.toast.error(errorMessage(e));
     }
   }

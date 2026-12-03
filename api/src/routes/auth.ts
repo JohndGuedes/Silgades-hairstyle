@@ -1,13 +1,15 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import bcrypt from 'bcryptjs';
 import { createHmac, createPublicKey, randomInt, timingSafeEqual, type webcrypto } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { one } from '../db.js';
+import { one, query } from '../db.js';
 import { config } from '../config.js';
 import { HttpError } from '../http.js';
-import { requireAuth, signToken } from '../auth.js';
+import { extendSession, isStaff, openSession, requireAuth, signToken } from '../auth.js';
+import { audit } from '../audit.js';
+import { ERASED, eraseUser } from '../erase.js';
 import { sendMail } from '../mailer.js';
 import { emailSchema, nameSchema, optionalPhoneSchema, passwordError } from '../validation.js';
 
@@ -16,8 +18,27 @@ const google = new OAuth2Client();
 
 const USER_FIELDS = 'id, name, email, phone, role';
 
-function session(user: any, remember = true) {
-  return { token: signToken({ id: user.id, role: user.role, remember }), user };
+/** Mesma pessoa mesmo com o e-mail escrito diferente (no Gmail, pontos e "+algo" não contam). */
+const SAME_EMAIL = 'email_key(email::text) = email_key($1)';
+
+function session(user: any, remember: boolean, sid: string) {
+  return { token: signToken({ id: user.id, role: user.role, remember, sid }), user };
+}
+
+/**
+ * Entrada concluída: marca o último acesso, garante o cargo do admin do sistema (SYSTEM_ADMIN_EMAIL),
+ * grava no log e devolve a sessão.
+ */
+async function signedIn(req: Request, user: any, method: string, remember = true) {
+  const row = await one(
+    `UPDATE users SET last_login_at = now(),
+       role = CASE WHEN $2 <> '' AND email_key(email::text) = email_key($2) THEN 'admin' ELSE role END
+     WHERE id = $1 RETURNING ${USER_FIELDS}`,
+    [user.id, config.systemAdminEmail],
+  );
+  const sid = await openSession(req, row.id, method, remember);
+  audit(req, 'login', { userId: row.id, userName: row.name, details: { method } });
+  return session(row, remember, sid);
 }
 
 /** Campo opcional "manter conectado" (padrão: sim). */
@@ -34,7 +55,7 @@ authRouter.get('/config', (_req, res) => {
 authRouter.post('/check-email', async (req, res) => {
   const { email } = z.object({ email: emailSchema }).parse(req.body);
   const row = await one(
-    'SELECT password_hash IS NOT NULL AS has_password, google_id IS NOT NULL AS google, apple_id IS NOT NULL AS apple FROM users WHERE email = $1',
+    'SELECT password_hash IS NOT NULL AS has_password, google_id IS NOT NULL AS google, apple_id IS NOT NULL AS apple FROM users WHERE ' + SAME_EMAIL,
     [email],
   );
   res.json({
@@ -58,24 +79,26 @@ authRouter.post('/register', async (req, res) => {
       if (msg) ctx.addIssue({ code: 'custom', message: msg, path: ['password'] });
     })
     .parse(req.body);
-  const exists = await one('SELECT 1 FROM users WHERE email = $1', [body.email]);
+  const exists = await one(`SELECT 1 FROM users WHERE ${SAME_EMAIL}`, [body.email]);
   if (exists) throw new HttpError(409, 'E-mail já cadastrado');
   const hash = await bcrypt.hash(body.password, 10);
   const user = await one(
     `INSERT INTO users (name, email, phone, password_hash) VALUES ($1, $2, $3, $4) RETURNING ${USER_FIELDS}`,
     [body.name, body.email, body.phone, hash],
   );
-  res.status(201).json(session(user, body.remember));
+  audit(req, 'register', { userId: user.id, userName: user.name, details: { method: 'email' } });
+  res.status(201).json(await signedIn(req, user, 'email', body.remember));
 });
 
 authRouter.post('/login', async (req, res) => {
   const body = z.object({ email: emailSchema, password: z.string().min(1).max(200), remember }).parse(req.body);
-  const row = await one(`SELECT ${USER_FIELDS}, password_hash FROM users WHERE email = $1`, [body.email]);
+  const row = await one(`SELECT ${USER_FIELDS}, password_hash FROM users WHERE ${SAME_EMAIL}`, [body.email]);
   if (!row?.password_hash || !(await bcrypt.compare(body.password, row.password_hash))) {
+    if (row) audit(req, 'login_failed', { userId: row.id, userName: row.name, details: { method: 'email' } });
     throw new HttpError(401, 'E-mail ou senha incorretos');
   }
   const { password_hash: _ignored, ...user } = row;
-  res.json(session(user, body.remember));
+  res.json(await signedIn(req, user, 'email', body.remember));
 });
 
 authRouter.post('/google', async (req, res) => {
@@ -90,14 +113,20 @@ authRouter.post('/google', async (req, res) => {
   }
   if (!payload?.email || !payload.email_verified) throw new HttpError(401, 'E-mail do Google não verificado');
 
-  // Vincula a conta existente pelo e-mail ou cria uma nova.
+  // Já entrou com esse Google antes (mesmo que o e-mail da conta seja outro): é ela.
+  const known = await one(`SELECT ${USER_FIELDS} FROM users WHERE google_id = $1`, [payload.sub]);
+  if (known) return void res.json(await signedIn(req, known, 'google'));
+
+  // Senão, vincula à conta com o mesmo e-mail (inclusive escrito diferente no Gmail) ou cria uma nova.
   const user = await one(
     `INSERT INTO users (name, email, google_id) VALUES ($1, $2, $3)
-     ON CONFLICT (email) DO UPDATE SET google_id = COALESCE(users.google_id, EXCLUDED.google_id)
-     RETURNING ${USER_FIELDS}`,
+     ON CONFLICT (email_key(email::text)) DO UPDATE SET google_id = COALESCE(users.google_id, EXCLUDED.google_id)
+     RETURNING ${USER_FIELDS}, (xmax = 0) AS created`,
     [payload.name || payload.email.split('@')[0], payload.email, payload.sub],
   );
-  res.json(session(user));
+  const { created, ...u } = user;
+  if (created) audit(req, 'register', { userId: u.id, userName: u.name, details: { method: 'google' } });
+  res.json(await signedIn(req, u, 'google'));
 });
 
 // Chaves públicas da Apple para validar o id_token (cache de 1h).
@@ -136,17 +165,17 @@ authRouter.post('/apple', async (req, res) => {
 
   // Já entrou com Apple antes: acha pelo identificador da Apple (o e-mail pode ser o "oculto").
   const known = await one(`SELECT ${USER_FIELDS} FROM users WHERE apple_id = $1`, [payload.sub]);
-  if (known) return void res.json(session(known));
+  if (known) return void res.json(await signedIn(req, known, 'apple'));
 
   if (!email || !verified) throw new HttpError(401, 'E-mail da Apple não verificado');
   // A Apple só manda o nome no primeiro login; sem ele, usa o começo do e-mail.
   const user = await one(
     `INSERT INTO users (name, email, apple_id) VALUES ($1, $2, $3)
-     ON CONFLICT (email) DO UPDATE SET apple_id = COALESCE(users.apple_id, EXCLUDED.apple_id)
+     ON CONFLICT (email_key(email::text)) DO UPDATE SET apple_id = COALESCE(users.apple_id, EXCLUDED.apple_id)
      RETURNING ${USER_FIELDS}`,
     [body.name || email.split('@')[0], email, payload.sub],
   );
-  res.json(session(user));
+  res.json(await signedIn(req, user, 'apple'));
 });
 
 /**
@@ -156,7 +185,18 @@ authRouter.post('/apple', async (req, res) => {
 authRouter.post('/refresh', requireAuth, async (req, res) => {
   const user = await one(`SELECT ${USER_FIELDS} FROM users WHERE id = $1`, [req.user!.id]);
   if (!user) throw new HttpError(401, 'Usuário não encontrado');
-  res.json(session(user, req.user!.remember));
+  const remember = req.user!.remember !== false;
+  // Token antigo (sem sessão): ganha uma agora, e passa a aparecer em Acessos.
+  const sid = req.user!.sid ?? (await openSession(req, user.id, 'refresh', remember));
+  if (req.user!.sid) await extendSession(sid, remember);
+  res.json(session(user, remember, sid));
+});
+
+/** Sair: encerra a sessão deste aparelho no servidor. */
+authRouter.post('/logout', requireAuth, async (req, res) => {
+  if (req.user!.sid) await query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [req.user!.sid]);
+  audit(req, 'logout');
+  res.status(204).end();
 });
 
 authRouter.get('/me', requireAuth, async (req, res) => {
@@ -172,7 +212,71 @@ authRouter.patch('/me', requireAuth, async (req, res) => {
     body.name,
     body.phone,
   ]);
+  audit(req, 'profile_update', { userName: user.name });
   res.json(user);
+});
+
+/* ---------- LGPD: meus dados ---------- */
+
+/** Baixar meus dados: tudo o que o salão guarda sobre a pessoa, em JSON. */
+authRouter.get('/me/export', requireAuth, async (req, res) => {
+  const user = await one(
+    `SELECT id, name, email, phone, created_at AS "createdAt", last_login_at AS "lastLoginAt",
+            password_hash IS NOT NULL AS "hasPassword", google_id IS NOT NULL AS "googleLinked",
+            apple_id IS NOT NULL AS "appleLinked"
+       FROM users WHERE id = $1`,
+    [req.user!.id],
+  );
+  if (!user) throw new HttpError(401, 'Usuário não encontrado');
+  const appointments = await query(
+    `SELECT to_char(a.starts_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS "dateTime", a.status,
+            s.name AS service, p.name AS professional, a.price_cents / 100.0 AS price, a.notes,
+            a.created_at AS "createdAt"
+       FROM appointments a JOIN services s ON s.id = a.service_id JOIN professionals p ON p.id = a.professional_id
+      WHERE a.client_id = $1 ORDER BY a.starts_at DESC`,
+    [req.user!.id, config.timezone],
+  );
+  const sessions = await query(
+    `SELECT created_at AS "createdAt", last_seen_at AS "lastSeenAt", method, ip, user_agent AS "device"
+       FROM sessions WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()`,
+    [req.user!.id],
+  );
+  const activity = await query(
+    `SELECT at, action, target, ip FROM audit_log WHERE user_id = $1 ORDER BY at DESC LIMIT 500`,
+    [req.user!.id],
+  );
+  audit(req, 'data_export');
+  res.setHeader('Content-Disposition', 'attachment; filename="meus-dados.json"');
+  res.json({ exportedAt: new Date(), account: user, appointments, activeSessions: sessions, activity });
+});
+
+/**
+ * Excluir minha conta (LGPD): apaga na hora a conta e o histórico. Os próximos horários
+ * são liberados. Equipe do salão (dona/admin) não se exclui por aqui.
+ */
+authRouter.delete('/me', requireAuth, async (req, res) => {
+  const body = z
+    .object({
+      confirm: z.string().trim().toUpperCase().refine((v) => v === 'EXCLUIR', 'Digite EXCLUIR para confirmar'),
+      reason: z.string().trim().max(500).optional(),
+    })
+    .parse(req.body);
+  const me = await one('SELECT role FROM users WHERE id = $1', [req.user!.id]);
+  if (!me) throw new HttpError(401, 'Usuário não encontrado');
+  if (isStaff(me.role)) {
+    throw new HttpError(400, 'Contas da equipe do salão não podem ser excluídas por aqui. Fale com o admin.');
+  }
+  const erased = await eraseUser(req.user!.id);
+  // Esta requisição também não guarda quem foi (nem IP/aparelho) no log técnico.
+  res.locals.anonymous = true;
+  req.user = undefined;
+  audit(req, 'user_self_delete', {
+    anonymous: true,
+    userId: null,
+    userName: ERASED,
+    details: { ...erased, ...(body.reason && { reason: body.reason }) },
+  });
+  res.status(204).end();
 });
 
 /* ---------- Esqueci a senha ---------- */
@@ -198,7 +302,7 @@ const codeSchema = z
  */
 authRouter.post('/forgot', async (req, res) => {
   const { email } = z.object({ email: emailSchema }).parse(req.body);
-  const user = await one('SELECT id, name, email FROM users WHERE email = $1', [email]);
+  const user = await one(`SELECT id, name, email FROM users WHERE ${SAME_EMAIL}`, [email]);
   if (user) {
     const recent = await one(
       "SELECT 1 FROM password_resets WHERE user_id = $1 AND created_at > now() - interval '60 seconds'",
@@ -231,7 +335,7 @@ async function checkCode(email: string, code: string) {
   const reset = await one(
     `SELECT r.id, r.code_hash, r.attempts, u.id AS user_id
        FROM password_resets r JOIN users u ON u.id = r.user_id
-      WHERE u.email = $1 AND r.used_at IS NULL AND r.expires_at > now()
+      WHERE email_key(u.email::text) = email_key($1) AND r.used_at IS NULL AND r.expires_at > now()
       ORDER BY r.created_at DESC LIMIT 1`,
     [email],
   );
@@ -268,5 +372,6 @@ authRouter.post('/reset', async (req, res) => {
     reset.user_id,
     hash,
   ]);
-  res.json(session(user, body.remember));
+  audit(req, 'password_reset', { userId: user.id, userName: user.name });
+  res.json(await signedIn(req, user, 'reset', body.remember));
 });

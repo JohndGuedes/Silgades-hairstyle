@@ -18,5 +18,10 @@ export const config = {
   /** SMTP para e-mails (código de "esqueci a senha"), ex.: smtps://usuario:senha@smtp.gmail.com:465 */
   smtpUrl: process.env.SMTP_URL || '',
   mailFrom: process.env.MAIL_FROM || 'Sil Guedes <no-reply@localhost>',
+  /** Admin do sistema (tudo, inclusive cargos e logs). A conta com esse e-mail vira admin ao iniciar e ao entrar. */
+  systemAdminEmail: (process.env.SYSTEM_ADMIN_EMAIL || '').trim(),
+  /** Responsável pelos dados (LGPD), mostrado na política de privacidade. */
+  privacyController: (process.env.PRIVACY_CONTROLLER_NAME || '').trim(),
+  privacyEmail: (process.env.PRIVACY_CONTACT_EMAIL || '').trim(),
   timezone: process.env.SALON_TIMEZONE || 'America/Sao_Paulo',
 };

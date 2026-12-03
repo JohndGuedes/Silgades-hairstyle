@@ -8,6 +8,7 @@ export class HttpError extends Error {
 }
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+  if (typeof err?.message === 'string') res.locals.error = err.message;
   if (err instanceof HttpError) {
     res.status(err.status).json({ error: err.message });
     return;
@@ -36,5 +37,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
   console.error(err);
+  // Vai para o log de requisições (painel do admin), com a primeira linha da pilha.
+  res.locals.error = [err?.message ?? String(err), err?.stack?.split('\n')[1]?.trim()].filter(Boolean).join(' | ');
   res.status(500).json({ error: 'Erro interno' });
 };

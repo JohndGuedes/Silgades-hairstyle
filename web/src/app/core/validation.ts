@@ -60,14 +60,34 @@ export function maskPhone(raw: string): string {
 export function passwordChecks(password: string) {
   return {
     length: password.length >= 8 && password.length <= 64,
-    mix: /\p{L}/u.test(password) && /\d/.test(password),
+    letter: /\p{L}/u.test(password),
+    number: /\p{N}/u.test(password),
+    symbol: SYMBOL.test(password),
   };
 }
+
+export type PasswordStrength = 'fraca' | 'media' | 'forte';
+
+/**
+ * Fraca: falta alguma regra ou é fácil de adivinhar. Média: cumpre todas.
+ * Forte: cumpre todas e tem 12+ caracteres ou mistura maiúsculas e minúsculas.
+ */
+export function passwordStrength(password: string, email = ''): PasswordStrength | null {
+  if (!password) return null;
+  if (passwordError(password, email)) return 'fraca';
+  const mixedCase = /\p{Lu}/u.test(password) && /\p{Ll}/u.test(password);
+  return password.length >= 12 || mixedCase ? 'forte' : 'media';
+}
+
+/** Qualquer caractere que não é letra, número nem espaço: ! @ # $ % & * ( ) - _ . , ; ? etc. */
+const SYMBOL = /[^\p{L}\p{N}\s]/u;
 
 export function passwordError(password: string, email = ''): string | null {
   if (password.length < 8) return 'A senha precisa de pelo menos 8 caracteres.';
   if (password.length > 64) return 'A senha pode ter no máximo 64 caracteres.';
-  if (!/\p{L}/u.test(password) || !/\d/.test(password)) return 'Use letras e números na senha.';
+  if (!/\p{L}/u.test(password)) return 'Use pelo menos uma letra na senha.';
+  if (!/\p{N}/u.test(password)) return 'Use pelo menos um número na senha.';
+  if (!SYMBOL.test(password)) return 'Use pelo menos um símbolo na senha (por exemplo ! @ # $ % &).';
   if (/^(.)\1+$/.test(password) || COMMON_PASSWORDS.has(password.toLowerCase())) {
     return 'Essa senha é fácil de adivinhar. Escolha outra.';
   }

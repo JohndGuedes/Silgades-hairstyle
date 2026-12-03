@@ -77,7 +77,12 @@ Cores de status (`--ok`, `--warn`, `--danger`) são funcionais e ficam fora da r
 - **Botão principal** `.btn.accent`: fundo Magenta, texto branco. Um por tela, além dos "Agendar".
 - **Agendar**: sempre `.btn.accent` (ou equivalente magenta), em qualquer tamanho.
 - **Menu inferior**: vidro **desfocado** flutuante (`backdrop-filter: blur(22px) saturate(180%)`, cantos de 32px), com borda brilhante, reflexo `--shine` que desliza com a rolagem e sombras internas. **Tom adaptativo**: a classe `on-dark` deixa ícones e textos claros quando o que passa por trás é escuro. Some ao rolar para baixo e reaparece ao rolar para cima. Ordem do cliente: Início, Serviços, Agenda, Perfil. Item ativo: pílula clara com ícone Magenta. (A lente com distorção líquida foi testada e descartada: não ficava consistente no iPhone.)
-- **Sem logo/ícone de flor**: o app não usa a flor de lótus (vitória-régia) em lugar nenhum. A marca é o nome do salão em texto.
+- **Logo**: ilustração da mulher de perfil com **cabelo preto** ao vento. A flor de lótus (vitória-régia) continua proibida. (As versões antigas de cabelo vinho estão em `design/logo-vinho/` e não são mais usadas.)
+  - `web/public/logo/logo.webp` (512 px, **sem fundo**): use dentro do site (páginas públicas como privacidade e termos; não vai na tela de login/abertura), sempre pequeno (64–96 px) e acima do nome do salão em texto.
+  - `web/public/logo/logo-app.webp` (com fundo rosado): só onde precisa de um quadrado cheio.
+  - Ícones do app (`icons/icon-*.png`, `apple-touch-icon.png`), `favicon.ico` e `favicon.svg` vêm do `Logo-app.png` (com fundo). O `Logo-app.png` atual é a figura de cabelo preto (recortada do `logo-png.png`) sobre o fundo do logo antigo (degradê pêssego→vinho, arco e onda).
+  - Os originais (`Logo-app.png` e `logo-png.png`, 1254 px) são as fontes: não use direto nas telas (pesam ~2 MB). O `logo-png.png` original tem o xadrez de "transparência" desenhado na imagem; a versão sem fundo de verdade é a `logo.png`/`logo.webp`.
+  - O logo não conta como Magenta na regra 60/30/10 (é ilustração), mas não o use como fundo nem em tamanho grande.
 - **Botão secundário** `.btn.ghost`: superfície Pearl, borda `--sand`, texto Ink.
 - **Selecionado** (horário, dia, profissional, aba): fundo ou borda Ink, nunca Magenta.
   - Exceção: **dia selecionado no calendário** fica com miolo Pearl preenchido (texto Ink). Dias com horário mostram só um anel: trilho `--sand` que vai ficando Magenta, no sentido horário, conforme as vagas do dia são reservadas.

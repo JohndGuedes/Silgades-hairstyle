@@ -73,10 +73,15 @@ export function phoneError(raw: string): string | null {
   return null;
 }
 
+/** Qualquer caractere que não é letra, número nem espaço: ! @ # $ % & * ( ) - _ . , ; ? etc. */
+const SYMBOL = /[^\p{L}\p{N}\s]/u;
+
 export function passwordError(password: string, email = ''): string | null {
   if (password.length < 8) return 'A senha precisa de pelo menos 8 caracteres.';
   if (password.length > 64) return 'A senha pode ter no máximo 64 caracteres.';
-  if (!/\p{L}/u.test(password) || !/\d/.test(password)) return 'Use letras e números na senha.';
+  if (!/\p{L}/u.test(password)) return 'Use pelo menos uma letra na senha.';
+  if (!/\p{N}/u.test(password)) return 'Use pelo menos um número na senha.';
+  if (!SYMBOL.test(password)) return 'Use pelo menos um símbolo na senha (por exemplo ! @ # $ % &).';
   if (/^(.)\1+$/.test(password) || COMMON_PASSWORDS.has(password.toLowerCase())) {
     return 'Essa senha é fácil de adivinhar. Escolha outra.';
   }

@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard, guestGuard, homeRedirect } from './core/auth';
+import { adminGuard, authGuard, guestGuard, homeRedirect, staffGuard } from './core/auth';
 import { Shell } from './layout/shell';
 import { welcomeMatcher } from './pages/welcome-steps';
 
@@ -38,7 +38,7 @@ export const routes: Routes = [
       { path: 'perfil', loadComponent: () => import('./pages/client/profile').then((m) => m.Profile) },
       {
         path: 'admin',
-        canActivate: [adminGuard],
+        canActivate: [staffGuard],
         children: [
           { path: '', pathMatch: 'full', redirectTo: 'agenda' },
           { path: 'agenda', loadComponent: () => import('./pages/admin/agenda').then((m) => m.Agenda) },
@@ -53,6 +53,11 @@ export const routes: Routes = [
           },
           { path: 'clientes', loadComponent: () => import('./pages/admin/users').then((m) => m.Users) },
           { path: 'ajustes', loadComponent: () => import('./pages/admin/settings').then((m) => m.SettingsPage) },
+          {
+            path: 'sistema',
+            canActivate: [adminGuard],
+            loadComponent: () => import('./pages/admin/system').then((m) => m.SystemPage),
+          },
         ],
       },
     ],

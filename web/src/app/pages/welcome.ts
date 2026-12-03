@@ -6,7 +6,8 @@ import { map } from 'rxjs';
 import { Api, errorMessage } from '../core/api';
 import { Auth, LoginMethod, lastEmail, lastLoginMethod } from '../core/auth';
 import { Toast } from '../core/toast';
-import { maskPhone, nameError, passwordChecks, passwordError, phoneError } from '../core/validation';
+import { maskPhone, nameError, passwordError, phoneError } from '../core/validation';
+import { PasswordMeter, passwordReady } from '../ui/password-meter';
 import { Catalog } from '../core/catalog';
 import { loadGis } from '../core/google';
 import { Icon } from '../ui/icon';
@@ -43,7 +44,7 @@ function loadAppleJs(): Promise<void> {
  */
 @Component({
   selector: 'app-welcome',
-  imports: [RouterLink, FormsModule, Icon],
+  imports: [RouterLink, FormsModule, Icon, PasswordMeter],
   host: {
     '[class.kb]': 'keyboard()',
     '[style.--vv-h.px]': 'viewport()?.height',
@@ -201,10 +202,7 @@ function loadAppleJs(): Promise<void> {
         </span>
       </label>
       @if (resetStep() === 'password') {
-        <div class="rules" aria-live="polite">
-          <span [class.ok]="checks(newPassword).length"><app-icon name="check" /> 8 ou mais caracteres</span>
-          <span [class.ok]="checks(newPassword).mix"><app-icon name="check" /> letras e números</span>
-        </div>
+        <app-password-meter [password]="newPassword" [email]="email" />
         <label class="remember">
           <input type="checkbox" name="remember" [(ngModel)]="remember" />
           Manter conectado
@@ -272,10 +270,7 @@ function loadAppleJs(): Promise<void> {
         </span>
       </label>
       @if (regStep() === 'password') {
-        <div class="rules" aria-live="polite">
-          <span [class.ok]="checks(form.password).length"><app-icon name="check" /> 8 ou mais caracteres</span>
-          <span [class.ok]="checks(form.password).mix"><app-icon name="check" /> letras e números</span>
-        </div>
+        <app-password-meter [password]="form.password" [email]="email" />
         <label class="remember">
           <input type="checkbox" name="remember" [(ngModel)]="remember" />
           Manter conectado
@@ -496,32 +491,6 @@ function loadAppleJs(): Promise<void> {
     .field {
       margin: 0;
     }
-    /* Requisitos da senha: ficam escuros com ✓ quando cumpridos. */
-    .rules {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem 0.9rem;
-      margin-top: -0.15rem;
-      color: var(--muted);
-      font-size: 0.8rem;
-    }
-    .rules span {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.25rem;
-    }
-    .rules app-icon {
-      width: 14px;
-      height: 14px;
-      opacity: 0.35;
-    }
-    .rules .ok {
-      color: var(--text);
-      font-weight: 700;
-    }
-    .rules .ok app-icon {
-      opacity: 1;
-    }
     .field-error {
       margin: -0.15rem 0 0;
       color: var(--danger);
@@ -707,7 +676,6 @@ export class Welcome {
   /** Segundos até poder pedir outro código. */
   protected resendIn = signal(0);
   private resendTimer: ReturnType<typeof setInterval> | undefined;
-  protected checks = passwordChecks;
   /** Passo dentro do cadastro (um campo por vez). */
   protected regStep = signal<'name' | 'phone' | 'password'>('name');
   /** Olhinho: mostra a senha digitada. */
@@ -887,8 +855,7 @@ export class Welcome {
   protected resetReady() {
     if (this.busy()) return false;
     if (this.resetStep() === 'code') return this.resetCode.length === 6;
-    const c = passwordChecks(this.newPassword);
-    return c.length && c.mix;
+    return passwordReady(this.newPassword);
   }
 
   protected async resetNext() {
@@ -955,8 +922,7 @@ export class Welcome {
     if (this.busy()) return false;
     if (step === 'name') return this.form.name.trim().length >= 3;
     if (step === 'password') {
-      const c = passwordChecks(this.form.password);
-      return c.length && c.mix;
+      return passwordReady(this.form.password);
     }
     return true;
   }

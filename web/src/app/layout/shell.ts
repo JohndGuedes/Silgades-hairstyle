@@ -17,11 +17,21 @@ const CLIENT_NAV: NavItem[] = [
   { path: '/perfil', label: 'Perfil', icon: 'user' },
 ];
 
-const ADMIN_NAV: NavItem[] = [
+/** Dona: agenda e gestão do salão. */
+const OWNER_NAV: NavItem[] = [
   { path: '/admin/agenda', label: 'Agenda', icon: 'calendar' },
   { path: '/admin/servicos', label: 'Serviços', icon: 'scissors' },
   { path: '/admin/equipe', label: 'Equipe', icon: 'users' },
   { path: '/admin/clientes', label: 'Clientes', icon: 'list' },
+  { path: '/perfil', label: 'Perfil', icon: 'user' },
+];
+
+/** Admin: o mesmo, com Sistema (usuários, cargos, logs, dados) no lugar de Clientes. */
+const ADMIN_NAV: NavItem[] = [
+  { path: '/admin/agenda', label: 'Agenda', icon: 'calendar' },
+  { path: '/admin/servicos', label: 'Serviços', icon: 'scissors' },
+  { path: '/admin/equipe', label: 'Equipe', icon: 'users' },
+  { path: '/admin/sistema', label: 'Sistema', icon: 'sliders' },
   { path: '/perfil', label: 'Perfil', icon: 'user' },
 ];
 
@@ -192,7 +202,7 @@ const SCROLL_DELTA = 6;
 })
 export class Shell {
   private auth = inject(Auth);
-  protected nav = computed(() => (this.auth.isAdmin() ? ADMIN_NAV : CLIENT_NAV));
+  protected nav = computed(() => (this.auth.isAdmin() ? ADMIN_NAV : this.auth.isStaff() ? OWNER_NAV : CLIENT_NAV));
   protected hidden = signal(false);
   protected onDark = signal(false);
   private navEl = viewChild<ElementRef<HTMLElement>>('navBar');
