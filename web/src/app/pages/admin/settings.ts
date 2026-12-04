@@ -7,6 +7,7 @@ import { Appointment, Closure, Settings } from '../../core/models';
 import { Toast } from '../../core/toast';
 import { maskPhone } from '../../core/validation';
 import { Icon } from '../../ui/icon';
+import { WA_DEFAULTS, WA_FIELDS, WaKind, waTemplate } from '../../core/whatsapp';
 
 @Component({
   selector: 'app-settings',
@@ -67,7 +68,7 @@ import { Icon } from '../../ui/icon';
               <label class="field">
                 <span>WhatsApp do salão</span>
                 <input #wa name="whatsapp" type="tel" inputmode="tel" placeholder="(92) 99999-9999"
-                  [ngModel]="waText" (ngModelChange)="setWa($event, wa, s)" />
+                  [ngModel]="waPhone" (ngModelChange)="setWa($event, wa, s)" />
               </label>
               <label class="field">
                 <span>Instagram</span>
@@ -100,6 +101,30 @@ import { Icon } from '../../ui/icon';
                 <small>Um e-mail quando uma cliente agenda, remarca ou cancela pelo app.</small>
               </span>
             </label>
+          </div>
+
+          <h2 class="group">Mensagens do WhatsApp</h2>
+          <div class="card stack">
+            <p class="muted small" style="margin: 0">
+              Na ficha de cada agendamento (Agenda), os botões "Enviar" abrem o WhatsApp na conversa da cliente com
+              esta mensagem pronta. Nada é enviado sozinho.
+            </p>
+            @for (k of waKinds; track k.kind) {
+              <label class="field">
+                <span>{{ k.label }}</span>
+                <textarea [name]="'wa-' + k.kind" rows="8" maxlength="1000" [(ngModel)]="waText[k.kind]"></textarea>
+              </label>
+              <button type="button" class="link-btn" (click)="waText[k.kind] = defaults[k.kind]">Voltar ao texto padrão</button>
+            }
+            <details class="fields">
+              <summary>Campos que se preenchem sozinhos</summary>
+              <ul>
+                @for (f of waFields; track f.key) {
+                  <li><code>{{ f.key }}</code> {{ f.label }}</li>
+                }
+              </ul>
+              <p class="muted small">Use *asteriscos* para negrito no WhatsApp. Linhas com {{ '{' }}endereco{{ '}' }} somem se o endereço estiver vazio.</p>
+            </details>
           </div>
 
           <button class="btn block" type="submit" [disabled]="saving() || f.invalid">
@@ -214,6 +239,38 @@ import { Icon } from '../../ui/icon';
       width: 18px;
       height: 18px;
     }
+    .link-btn {
+      justify-self: start;
+      margin-top: -0.4rem;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.8rem;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    textarea {
+      font-size: 0.9rem;
+      line-height: 1.45;
+    }
+    .fields summary {
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .fields ul {
+      margin: 0.5rem 0;
+      padding-left: 1.1rem;
+      font-size: 0.85rem;
+      line-height: 1.6;
+    }
+    .fields code {
+      padding: 0 0.3rem;
+      border-radius: 6px;
+      background: var(--soft);
+      font-weight: 700;
+    }
     .warn {
       padding: 0.75rem 0.85rem;
       border-radius: 12px;
@@ -249,7 +306,14 @@ export class SettingsPage {
   private toast = inject(Toast);
   protected s = signal<Settings | null>(null);
   protected saving = signal(false);
-  protected waText = '';
+  protected waText: Record<WaKind, string> = { confirm: WA_DEFAULTS.confirm, reminder: WA_DEFAULTS.reminder };
+  protected defaults = WA_DEFAULTS;
+  protected waFields = WA_FIELDS;
+  protected waKinds: { kind: WaKind; label: string }[] = [
+    { kind: 'confirm', label: 'Confirmação do agendamento' },
+    { kind: 'reminder', label: 'Lembrete do dia' },
+  ];
+  protected waPhone = '';
 
   protected today = todayStr();
   protected closures = signal<Closure[]>([]);
@@ -263,7 +327,8 @@ export class SettingsPage {
   constructor() {
     this.api.settings().then(
       (s) => {
-        this.waText = formatPhone(s.whatsapp);
+        this.waPhone = formatPhone(s.whatsapp);
+        this.waText = { confirm: waTemplate('confirm', s), reminder: waTemplate('reminder', s) };
         this.s.set(s);
       },
       (e) => this.toast.error(errorMessage(e)),
@@ -276,17 +341,24 @@ export class SettingsPage {
   }
 
   protected setWa(v: string, el: HTMLInputElement, s: Settings) {
-    this.waText = maskPhone(v);
-    if (el.value !== this.waText) el.value = this.waText;
-    s.whatsapp = this.waText.replace(/\D/g, '') || null;
+    this.waPhone = maskPhone(v);
+    if (el.value !== this.waPhone) el.value = this.waPhone;
+    s.whatsapp = this.waPhone.replace(/\D/g, '') || null;
   }
 
   protected async save(s: Settings) {
     this.saving.set(true);
     try {
       const { timezone: _tz, privacy: _p, ...data } = s;
-      const saved = await this.api.saveSettings({ ...data, maxDaysAhead: Number(data.maxDaysAhead) });
-      this.waText = formatPhone(saved.whatsapp);
+      // Texto igual ao padrão é guardado como "padrão" (assim melhorias futuras do texto chegam sozinhas).
+      const custom = (k: WaKind) => (this.waText[k].trim() === WA_DEFAULTS[k] ? null : this.waText[k].trim() || null);
+      const saved = await this.api.saveSettings({
+        ...data,
+        maxDaysAhead: Number(data.maxDaysAhead),
+        waConfirmTemplate: custom('confirm'),
+        waReminderTemplate: custom('reminder'),
+      });
+      this.waPhone = formatPhone(saved.whatsapp);
       this.s.set(saved);
       this.toast.ok('Ajustes salvos');
     } catch (e) {

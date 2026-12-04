@@ -11,7 +11,8 @@ import {
   todayStr,
   whatsappLink,
 } from '../../core/format';
-import { Appointment, Slot } from '../../core/models';
+import { Appointment, Settings, Slot } from '../../core/models';
+import { WaKind, waMessage, waSendLink } from '../../core/whatsapp';
 import { Toast } from '../../core/toast';
 import { Icon } from '../../ui/icon';
 import { Thumb } from '../../ui/thumb';
@@ -121,6 +122,39 @@ type Mode = 'view' | 'reschedule' | 'cancel';
           </p>
         </div>
 
+        @if (a.status === 'booked' && wa(a.client.phone)) {
+          <section class="wamsg" aria-label="Mensagens pelo WhatsApp">
+            <h3>Mensagens pelo WhatsApp</h3>
+            @for (k of waKinds; track k.kind) {
+              <div class="warow">
+                <div class="grow">
+                  <strong>{{ k.label }}</strong>
+                  <span class="muted small">
+                    @if (sentAt(a, k.kind); as at) {
+                      <span class="sent">✓ Enviada {{ stamp(at) }}</span>
+                    } @else {
+                      {{ k.kind === 'reminder' && a.date !== today ? 'Para enviar no dia do horário' : 'Ainda não enviada' }}
+                    }
+                  </span>
+                </div>
+                <button type="button" class="btn sm" [class.ghost]="!!sentAt(a, k.kind)" (click)="sendWa(a, k.kind)">
+                  {{ sentAt(a, k.kind) ? 'Reenviar' : 'Enviar' }}
+                </button>
+              </div>
+              <button type="button" class="peek" (click)="peek.set(peek() === k.kind ? null : k.kind)">
+                {{ peek() === k.kind ? 'Esconder mensagem' : 'Ver mensagem' }}
+              </button>
+              @if (peek() === k.kind) {
+                <pre class="bubble">{{ message(k.kind, a) }}</pre>
+              }
+            }
+            <p class="muted small tip">
+              O WhatsApp abre na conversa da cliente com a mensagem pronta: é só tocar em enviar.
+              Os textos são editados em Ajustes.
+            </p>
+          </section>
+        }
+
         <div class="stack sheet-actions">
           @if (wa(a.client.phone); as link) {
             <a class="btn ghost block wa" [href]="link" target="_blank" rel="noopener">
@@ -146,6 +180,57 @@ type Mode = 'view' | 'reschedule' | 'cancel';
     }
   `,
   styles: `
+    .wamsg {
+      margin: 0.25rem 0 1rem;
+      padding: 0.85rem 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+    .wamsg h3 {
+      margin: 0 0 0.5rem;
+      font-size: 0.95rem;
+    }
+    .warow {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding-top: 0.5rem;
+    }
+    .warow .grow {
+      display: grid;
+      flex: 1;
+      min-width: 0;
+    }
+    .sent {
+      color: var(--ok);
+      font-weight: 700;
+    }
+    .peek {
+      padding: 0.2rem 0;
+      border: 0;
+      background: none;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.8rem;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .bubble {
+      margin: 0.35rem 0 0.25rem;
+      padding: 0.7rem 0.8rem;
+      border-radius: 12px 12px 12px 4px;
+      background: #dcf8c6;
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .tip {
+      margin: 0.6rem 0 0;
+    }
     :host {
       display: block;
       padding-bottom: 0.5rem;
@@ -328,7 +413,38 @@ export class AppointmentDetails {
     return !!s && Date.parse(s.startsAt) !== Date.parse(this.appt().startsAt);
   });
 
+  // ---------- Mensagens pelo WhatsApp ----------
+  protected waKinds: { kind: WaKind; label: string }[] = [
+    { kind: 'confirm', label: 'Confirmação do agendamento' },
+    { kind: 'reminder', label: 'Lembrete do dia' },
+  ];
+  protected peek = signal<WaKind | null>(null);
+  /** Marcações feitas agora (a lista da agenda só recarrega ao fechar o painel). */
+  private sent = signal<Record<string, string>>({});
+  private settings = signal<Settings | null>(null);
+
+  protected sentAt(a: Appointment, kind: WaKind) {
+    return this.sent()[`${a.id}:${kind}`] ?? (kind === 'confirm' ? a.waConfirmAt : a.waReminderAt) ?? null;
+  }
+
+  protected message(kind: WaKind, a: Appointment) {
+    return waMessage(kind, a, this.settings());
+  }
+
+  protected sendWa(a: Appointment, kind: WaKind) {
+    const link = waSendLink(a.client.phone, this.message(kind, a));
+    if (!link) return;
+    // Abre na hora do toque (senão o navegador bloqueia a janela) e depois marca como enviada.
+    window.open(link, '_blank', 'noopener');
+    this.api
+      .markWhatsapp(a.id, kind)
+      .then((u) => this.sent.update((m) => ({ ...m, [`${a.id}:${kind}`]: (kind === 'confirm' ? u.waConfirmAt : u.waReminderAt) ?? new Date().toISOString() })))
+      .catch((e) => this.toast.error(errorMessage(e)));
+  }
+
   constructor() {
+    // Modelos atualizados (podem ter sido editados em Ajustes agora há pouco).
+    this.api.settings().then((s) => this.settings.set(s)).catch(() => {});
     // Trocou de agendamento com o painel aberto: volta para os detalhes.
     effect(() => {
       this.appt();

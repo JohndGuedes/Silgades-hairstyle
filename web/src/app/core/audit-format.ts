@@ -62,6 +62,18 @@ export function actionText(e: AuditEntry): string {
       return `Mudou o cargo: ${d['from']} → ${d['to']}`;
     case 'user_merge':
       return `Juntou a conta "${d['merged']}" (${d['appointments'] ?? 0} agend.)`;
+    case 'whatsapp_confirm':
+      return 'Enviou a confirmação pelo WhatsApp';
+    case 'whatsapp_reminder':
+      return 'Enviou o lembrete do dia pelo WhatsApp';
+    case 'closure_create': {
+      const f = (v: unknown) => `${String(v).slice(8, 10)}/${String(v).slice(5, 7)}`;
+      return `Fechou o salão (${f(d['from'])}${d['to'] !== d['from'] ? ' a ' + f(d['to']) : ''})`;
+    }
+    case 'closure_delete':
+      return 'Reabriu dias fechados';
+    case 'email_verified':
+      return 'Confirmou o e-mail';
     case 'user_self_delete':
       return `Excluiu a própria conta (${d['appointments'] ?? 0} agend.${d['reason'] ? ': "' + d['reason'] + '"' : ''})`;
     case 'data_export':

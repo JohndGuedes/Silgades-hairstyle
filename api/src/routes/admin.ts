@@ -167,7 +167,7 @@ adminRouter.get('/admin/system/logs', requireAdmin, async (req, res) => {
     .parse(req.query);
   const prefixes: Record<string, string[]> = {
     login: ['login', 'login_failed', 'register', 'password_reset', 'logout', 'email_verified'],
-    agenda: ['appointment_%', 'client_create'],
+    agenda: ['appointment_%', 'client_create', 'whatsapp_%'],
     salao: ['service_%', 'professional_%', 'hours_update', 'time_off_%', 'settings_update', 'closure_%'],
     usuarios: ['role_change', 'user_%', 'profile_update', 'session_%', 'data_export'],
   };

@@ -149,6 +149,9 @@ export class Api {
   occupancy = (from: string, to: string, professionalId?: string) =>
     this.get<DayOccupancy[]>('/admin/occupancy', { from, to, professionalId });
   deleteAppointment = (id: string) => this.delete(`/admin/appointments/${id}`);
+  /** Marca que a confirmação/lembrete foi enviada pelo WhatsApp. */
+  markWhatsapp = (id: string, kind: 'confirm' | 'reminder') =>
+    this.post<Appointment>(`/admin/appointments/${id}/whatsapp`, { kind });
 
   saveSettings = (s: Omit<Settings, 'timezone'>) => this.put<Settings>('/admin/settings', s);
   users = (q?: string) => this.get<User[]>('/admin/users', { q });

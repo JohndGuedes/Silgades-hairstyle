@@ -248,6 +248,9 @@ export interface Appointment {
   client: { id: string; name: string; email: string | null; phone: string | null };
   /** Chave do link .ics ("Adicionar ao calendário"). */
   calendarKey?: string;
+  /** Quando a dona enviou a confirmação / o lembrete pelo WhatsApp. */
+  waConfirmAt?: string | null;
+  waReminderAt?: string | null;
 }
 
 export interface Settings {
@@ -264,6 +267,9 @@ export interface Settings {
   /** Avisos por e-mail. */
   notifyStaff: boolean;
   emailClients: boolean;
+  /** Modelos das mensagens de WhatsApp (null = padrão do app). */
+  waConfirmTemplate: string | null;
+  waReminderTemplate: string | null;
   timezone: string;
   /** Responsável pelos dados (LGPD), vindo do servidor. */
   privacy?: { controller: string | null; email: string | null };

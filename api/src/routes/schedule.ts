@@ -20,6 +20,7 @@ const APPT_SELECT = `
   SELECT a.id, a.status, a.notes, a.price_cents AS "priceCents",
          a.starts_at AS "startsAt", a.ends_at AS "endsAt",
          a.created_at AS "createdAt", a.updated_at AS "updatedAt", a.rescheduled_at AS "rescheduledAt",
+         a.wa_confirm_at AS "waConfirmAt", a.wa_reminder_at AS "waReminderAt",
          to_char(a.starts_at AT TIME ZONE $TZ, 'YYYY-MM-DD') AS date,
          to_char(a.starts_at AT TIME ZONE $TZ, 'HH24:MI') AS time,
          to_char(a.ends_at AT TIME ZONE $TZ, 'HH24:MI') AS "endTime",
@@ -42,7 +43,8 @@ async function apptQuery(where: string, params: unknown[]) {
 // ---------- Configurações ----------
 const SETTINGS_FIELDS = `salon_name AS "salonName", slot_interval_min AS "slotIntervalMin",
   min_advance_min AS "minAdvanceMin", max_days_ahead AS "maxDaysAhead", cancel_limit_min AS "cancelLimitMin",
-  address, whatsapp, instagram, about, notify_staff AS "notifyStaff", email_clients AS "emailClients"`;
+  address, whatsapp, instagram, about, notify_staff AS "notifyStaff", email_clients AS "emailClients",
+  wa_confirm_template AS "waConfirmTemplate", wa_reminder_template AS "waReminderTemplate"`;
 
 const optText = (max: number) =>
   z.string().trim().max(max).nullish().transform((v) => v || null);
@@ -73,14 +75,17 @@ scheduleRouter.put('/admin/settings', requireStaff, async (req, res) => {
       about: optText(800),
       notifyStaff: z.boolean().optional().default(true),
       emailClients: z.boolean().optional().default(true),
+      waConfirmTemplate: optText(1000),
+      waReminderTemplate: optText(1000),
     })
     .parse(req.body);
   const row = await one(
     `UPDATE settings SET salon_name = $1, slot_interval_min = $2, min_advance_min = $3,
        max_days_ahead = $4, cancel_limit_min = $5, address = $6, whatsapp = $7, instagram = $8, about = $9,
-       notify_staff = $10, email_clients = $11 RETURNING ${SETTINGS_FIELDS}`,
+       notify_staff = $10, email_clients = $11, wa_confirm_template = $12, wa_reminder_template = $13
+       RETURNING ${SETTINGS_FIELDS}`,
     [s.salonName, s.slotIntervalMin, s.minAdvanceMin, s.maxDaysAhead, s.cancelLimitMin, s.address, s.whatsapp,
-     s.instagram, s.about, s.notifyStaff, s.emailClients],
+     s.instagram, s.about, s.notifyStaff, s.emailClients, s.waConfirmTemplate, s.waReminderTemplate],
   );
   audit(req, 'settings_update', { details: s });
   res.json({ ...row, timezone: config.timezone });
@@ -369,7 +374,7 @@ scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res
   await query(
     `UPDATE appointments a
      SET starts_at = $2::timestamptz, ends_at = $2::timestamptz + make_interval(mins => s.duration_min),
-         rescheduled_at = now(), reminder_sent_at = NULL
+         rescheduled_at = now(), reminder_sent_at = NULL, wa_reminder_at = NULL
      FROM services s WHERE s.id = a.service_id AND a.id = $1`,
     [id, b.startsAt],
   );
@@ -446,6 +451,21 @@ scheduleRouter.post('/admin/appointments', requireStaff, async (req, res) => {
   fire(emailClient('booked_by_salon', row.id));
   const [appt] = await apptQuery('WHERE a.id = $1', [row.id]);
   res.status(201).json(appt);
+});
+
+/**
+ * A dona tocou em "Enviar confirmação/lembrete" (o WhatsApp abre com a mensagem pronta):
+ * marca quando foi, para mostrar na ficha e não mandar duas vezes.
+ */
+scheduleRouter.post('/admin/appointments/:id/whatsapp', requireStaff, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const { kind } = z.object({ kind: z.enum(['confirm', 'reminder']) }).parse(req.body);
+  const col = kind === 'confirm' ? 'wa_confirm_at' : 'wa_reminder_at';
+  const row = await one(`UPDATE appointments SET ${col} = now() WHERE id = $1 RETURNING id`, [id]);
+  if (!row) throw new HttpError(404, 'Agendamento não encontrado');
+  audit(req, kind === 'confirm' ? 'whatsapp_confirm' : 'whatsapp_reminder', { target: await apptLabel(id) });
+  const [appt] = await apptQuery('WHERE a.id = $1', [id]);
+  res.json(appt);
 });
 
 /** Apaga da agenda um agendamento cancelado. Os demais status não podem ser apagados. */
