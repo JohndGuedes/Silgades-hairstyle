@@ -30,7 +30,9 @@ export const WA_DEFAULTS: Record<WaKind, string> = {
     '🕘 {hora}',
     '📍 {endereco}',
     '',
-    'Precisa remarcar ou cancelar? Me avise aqui ou entre no app {link}',
+    'Precisa remarcar ou cancelar? Me avise aqui ou entre no app:',
+    '{link}',
+    'Até lá! 💕',
   ].join('\n'),
   reminder: [
     'Bom dia, {nome}! ☀️',
