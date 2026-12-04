@@ -8,7 +8,7 @@ import { findDayLoad, findSlots, localDate } from '../availability.js';
 import { audit, apptLabel } from '../audit.js';
 import { emailClient, emailStaff, fire } from '../emails.js';
 import { calendarKey } from '../calendar.js';
-import { emailSchema, nameSchema, optionalPhoneSchema } from '../validation.js';
+import { clientNameSchema, emailSchema, optionalPhoneSchema } from '../validation.js';
 
 export const scheduleRouter = Router();
 
@@ -575,7 +575,7 @@ scheduleRouter.get('/admin/users', requireStaff, async (req, res) => {
 scheduleRouter.post('/admin/clients', requireStaff, async (req, res) => {
   const b = z
     .object({
-      name: nameSchema,
+      name: clientNameSchema,
       phone: optionalPhoneSchema,
       email: z.union([z.literal(''), emailSchema]).nullish().transform((v) => v || null),
     })

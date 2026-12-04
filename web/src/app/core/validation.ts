@@ -16,13 +16,14 @@ const COMMON_PASSWORDS = new Set([
   '1q2w3e4r', '1q2w3e4r5t', 'q1w2e3r4', 'a1b2c3d4', 'salao123',
 ]);
 
-export function nameError(raw: string): string | null {
+/** `surname`: exige nome e sobrenome (cadastro da cliente). A dona pode cadastrar só o primeiro nome. */
+export function nameError(raw: string, surname = true): string | null {
   const name = raw.trim().replace(/\s+/g, ' ');
-  if (name.length < 3) return 'Informe seu nome completo.';
+  if (name.length < (surname ? 3 : 2)) return surname ? 'Informe seu nome completo.' : 'Informe o nome da cliente.';
   if (name.length > 60) return 'Nome muito longo (máximo 60 caracteres).';
   if (!/^[\p{L}][\p{L}'’.\- ]*$/u.test(name)) return 'Use só letras no nome (sem números ou símbolos).';
   const words = name.split(' ').filter((w) => /\p{L}/u.test(w));
-  if (words.length < 2) return 'Informe nome e sobrenome.';
+  if (surname && words.length < 2) return 'Informe nome e sobrenome.';
   if (/(\p{L})\1\1/iu.test(name)) return 'Confira o nome: tem letras repetidas demais.';
   return null;
 }
