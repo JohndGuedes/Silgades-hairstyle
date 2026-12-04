@@ -6,6 +6,8 @@ import { HttpError } from '../http.js';
 import { isStaff, requireStaff, requireAuth } from '../auth.js';
 import { findDayLoad, findSlots, localDate } from '../availability.js';
 import { audit, apptLabel } from '../audit.js';
+import { emailClient, emailStaff, fire } from '../emails.js';
+import { calendarKey } from '../calendar.js';
 import { emailSchema, nameSchema, optionalPhoneSchema } from '../validation.js';
 
 export const scheduleRouter = Router();
@@ -30,14 +32,20 @@ const APPT_SELECT = `
   JOIN users u ON u.id = a.client_id`;
 
 /** Substitui $TZ pelo próximo parâmetro posicional. */
-function apptQuery(where: string, params: unknown[]) {
+async function apptQuery(where: string, params: unknown[]) {
   const tzParam = `$${params.length + 1}`;
-  return query(`${APPT_SELECT} ${where}`.replaceAll('$TZ', tzParam), [...params, config.timezone]);
+  const rows = await query(`${APPT_SELECT} ${where}`.replaceAll('$TZ', tzParam), [...params, config.timezone]);
+  // Chave do link "Adicionar ao calendário" (.ics), que abre sem login.
+  return rows.map((r) => ({ ...r, calendarKey: calendarKey(r.id) }));
 }
 
 // ---------- Configurações ----------
 const SETTINGS_FIELDS = `salon_name AS "salonName", slot_interval_min AS "slotIntervalMin",
-  min_advance_min AS "minAdvanceMin", max_days_ahead AS "maxDaysAhead", cancel_limit_min AS "cancelLimitMin"`;
+  min_advance_min AS "minAdvanceMin", max_days_ahead AS "maxDaysAhead", cancel_limit_min AS "cancelLimitMin",
+  address, whatsapp, instagram, about, notify_staff AS "notifyStaff", email_clients AS "emailClients"`;
+
+const optText = (max: number) =>
+  z.string().trim().max(max).nullish().transform((v) => v || null);
 
 scheduleRouter.get('/settings', async (_req, res) => {
   res.json({
@@ -55,15 +63,83 @@ scheduleRouter.put('/admin/settings', requireStaff, async (req, res) => {
       minAdvanceMin: z.number().int().min(0).max(60 * 24 * 7),
       maxDaysAhead: z.number().int().min(1).max(365),
       cancelLimitMin: z.number().int().min(0).max(60 * 24 * 7),
+      address: optText(200),
+      whatsapp: z
+        .string()
+        .nullish()
+        .transform((v) => (v ?? '').replace(/\D/g, '') || null)
+        .refine((v) => !v || v.length === 10 || v.length === 11 || v.length === 13, 'WhatsApp inválido (use DDD + número)'),
+      instagram: optText(60).transform((v) => (v ? v.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '') : null)),
+      about: optText(800),
+      notifyStaff: z.boolean().optional().default(true),
+      emailClients: z.boolean().optional().default(true),
     })
     .parse(req.body);
   const row = await one(
     `UPDATE settings SET salon_name = $1, slot_interval_min = $2, min_advance_min = $3,
-       max_days_ahead = $4, cancel_limit_min = $5 RETURNING ${SETTINGS_FIELDS}`,
-    [s.salonName, s.slotIntervalMin, s.minAdvanceMin, s.maxDaysAhead, s.cancelLimitMin],
+       max_days_ahead = $4, cancel_limit_min = $5, address = $6, whatsapp = $7, instagram = $8, about = $9,
+       notify_staff = $10, email_clients = $11 RETURNING ${SETTINGS_FIELDS}`,
+    [s.salonName, s.slotIntervalMin, s.minAdvanceMin, s.maxDaysAhead, s.cancelLimitMin, s.address, s.whatsapp,
+     s.instagram, s.about, s.notifyStaff, s.emailClients],
   );
   audit(req, 'settings_update', { details: s });
   res.json({ ...row, timezone: config.timezone });
+});
+
+// ---------- Página do salão (pública) ----------
+/** Horário de funcionamento por dia da semana (do primeiro início ao último fim da equipe ativa). */
+scheduleRouter.get('/salon/hours', async (_req, res) => {
+  res.json(
+    await query(
+      `SELECT w.weekday, to_char(min(w.start_time), 'HH24:MI') AS open, to_char(max(w.end_time), 'HH24:MI') AS close
+         FROM working_hours w JOIN professionals p ON p.id = w.professional_id AND p.active
+        GROUP BY w.weekday ORDER BY w.weekday`,
+    ),
+  );
+});
+
+// ---------- Salão fechado (feriados, recesso) ----------
+const CLOSURE_FIELDS = `id, to_char(date_from, 'YYYY-MM-DD') AS "from", to_char(date_to, 'YYYY-MM-DD') AS "to", reason`;
+
+/** Próximos dias fechados (público: a cliente vê no calendário e na página do salão). */
+scheduleRouter.get('/closures', async (_req, res) => {
+  res.json(
+    await query(`SELECT ${CLOSURE_FIELDS} FROM salon_closures WHERE ends_at > now() ORDER BY date_from LIMIT 50`),
+  );
+});
+
+/** Quantos agendamentos já existem nesses dias (para avisar antes de fechar). */
+scheduleRouter.get('/admin/closures/conflicts', requireStaff, async (req, res) => {
+  const q = z.object({ from: dateStr, to: dateStr }).parse(req.query);
+  res.json(
+    await apptQuery(
+      `WHERE a.status = 'booked' AND (a.starts_at AT TIME ZONE $TZ)::date BETWEEN $1::date AND $2::date
+       ORDER BY a.starts_at`,
+      [q.from, q.to],
+    ),
+  );
+});
+
+scheduleRouter.post('/admin/closures', requireStaff, async (req, res) => {
+  const b = z
+    .object({ from: dateStr, to: dateStr, reason: z.string().trim().max(100).nullish() })
+    .parse(req.body);
+  if (b.to < b.from) throw new HttpError(400, 'A data final deve ser igual ou depois da inicial');
+  const row = await one(
+    `INSERT INTO salon_closures (date_from, date_to, starts_at, ends_at, reason)
+     VALUES ($1::date, $2::date, $1::date::timestamp AT TIME ZONE $4, ($2::date + 1)::timestamp AT TIME ZONE $4, $3)
+     RETURNING ${CLOSURE_FIELDS}`,
+    [b.from, b.to, b.reason || null, config.timezone],
+  );
+  audit(req, 'closure_create', { target: b.reason || 'Salão fechado', details: { from: b.from, to: b.to } });
+  res.status(201).json(row);
+});
+
+scheduleRouter.delete('/admin/closures/:id', requireStaff, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const row = await one(`DELETE FROM salon_closures WHERE id = $1 RETURNING ${CLOSURE_FIELDS}`, [id]);
+  if (row) audit(req, 'closure_delete', { target: row.reason || 'Salão fechado', details: { from: row.from, to: row.to } });
+  res.status(204).end();
 });
 
 // ---------- Jornada semanal ----------
@@ -187,6 +263,12 @@ scheduleRouter.post('/appointments', requireAuth, async (req, res) => {
     })
     .parse(req.body);
 
+  // E-mail confirmado: assim a confirmação, o lembrete e o "esqueci a senha" chegam.
+  const me = await one('SELECT email_verified_at IS NOT NULL AS ok FROM users WHERE id = $1', [req.user!.id]);
+  if (!me?.ok && !isStaff(req.user!.role)) {
+    throw new HttpError(403, 'Confirme seu e-mail para agendar. Enviamos um código para você.');
+  }
+
   // Revalida no servidor: o horário precisa estar entre os livres agora.
   const date = await localDate(b.startsAt);
   const slots = await findSlots(b.professionalId, b.serviceId, date, date);
@@ -213,6 +295,8 @@ scheduleRouter.post('/appointments', requireAuth, async (req, res) => {
     [req.user!.id, b.professionalId, b.serviceId, b.startsAt, b.notes || null],
   );
   audit(req, 'appointment_create', { target: await apptLabel(row.id) });
+  fire(emailClient('booked', row.id));
+  if (!isStaff(req.user!.role)) fire(emailStaff('booked', row.id));
   const [appt] = await apptQuery('WHERE a.id = $1', [row.id]);
   res.status(201).json(appt);
 });
@@ -244,7 +328,14 @@ scheduleRouter.post('/appointments/:id/cancel', requireAuth, async (req, res) =>
     throw new HttpError(409, 'Prazo para cancelamento online encerrado. Entre em contato com o salão.');
   }
   await query(`UPDATE appointments SET status = 'cancelled' WHERE id = $1`, [req.params.id]);
-  audit(req, 'appointment_cancel', { target: await apptLabel(String(req.params.id)) });
+  const cid = String(req.params.id);
+  audit(req, 'appointment_cancel', { target: await apptLabel(cid) });
+  if (appt.client_id === req.user!.id) {
+    fire(emailClient('cancelled', cid));
+    if (!isAdmin) fire(emailStaff('cancelled', cid));
+  } else {
+    fire(emailClient('cancelled_by_salon', cid));
+  }
   const [updated] = await apptQuery('WHERE a.id = $1', [req.params.id]);
   res.json(updated);
 });
@@ -254,7 +345,7 @@ scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res
   const id = z.uuid().parse(req.params.id);
   const b = z.object({ startsAt: z.iso.datetime({ offset: true }) }).parse(req.body);
   const appt = await one(
-    `SELECT a.client_id, a.status, a.professional_id, a.service_id,
+    `SELECT a.client_id, a.status, a.professional_id, a.service_id, a.starts_at,
        a.starts_at - now() < make_interval(mins => st.cancel_limit_min) AS too_late
      FROM appointments a, settings st WHERE a.id = $1`,
     [id],
@@ -278,11 +369,13 @@ scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res
   await query(
     `UPDATE appointments a
      SET starts_at = $2::timestamptz, ends_at = $2::timestamptz + make_interval(mins => s.duration_min),
-         rescheduled_at = now()
+         rescheduled_at = now(), reminder_sent_at = NULL
      FROM services s WHERE s.id = a.service_id AND a.id = $1`,
     [id, b.startsAt],
   );
   audit(req, 'appointment_reschedule', { target: await apptLabel(id) });
+  fire(emailClient('rescheduled', id));
+  if (appt.client_id === req.user!.id && !isAdmin) fire(emailStaff('rescheduled', id, appt.starts_at));
   const [updated] = await apptQuery('WHERE a.id = $1', [id]);
   res.json(updated);
 });
@@ -307,6 +400,7 @@ scheduleRouter.patch('/admin/appointments/:id', requireStaff, async (req, res) =
   const row = await one('UPDATE appointments SET status = $2 WHERE id = $1 RETURNING id', [req.params.id, b.status]);
   if (!row) throw new HttpError(404, 'Agendamento não encontrado');
   audit(req, 'appointment_status', { target: await apptLabel(String(req.params.id)), details: { status: b.status } });
+  if (b.status === 'cancelled') fire(emailClient('cancelled_by_salon', String(req.params.id)));
   const [appt] = await apptQuery('WHERE a.id = $1', [req.params.id]);
   res.json(appt);
 });
@@ -349,6 +443,7 @@ scheduleRouter.post('/admin/appointments', requireStaff, async (req, res) => {
     [b.clientId, b.professionalId, b.serviceId, b.startsAt, b.notes || null],
   );
   audit(req, 'appointment_create', { target: await apptLabel(row.id), details: { byStaff: true } });
+  fire(emailClient('booked_by_salon', row.id));
   const [appt] = await apptQuery('WHERE a.id = $1', [row.id]);
   res.status(201).json(appt);
 });
@@ -391,7 +486,7 @@ scheduleRouter.get('/admin/occupancy', requireStaff, async (req, res) => {
        ),
        parts AS (
          SELECT win.d, win.r,
-                coalesce((SELECT range_agg(tstzrange(t.starts_at, t.ends_at)) FROM time_off t
+                coalesce((SELECT range_agg(tstzrange(t.starts_at, t.ends_at)) FROM time_off_all t
                           WHERE t.professional_id = win.pid AND tstzrange(t.starts_at, t.ends_at) && win.r), '{}') AS off,
                 coalesce((SELECT range_agg(tstzrange(a.starts_at, a.ends_at)) FROM appointments a
                           WHERE a.professional_id = win.pid AND a.status IN ('booked', 'completed')
@@ -441,7 +536,7 @@ scheduleRouter.get('/admin/free', requireStaff, async (req, res) => {
                 - coalesce((SELECT range_agg(tstzrange(a.starts_at, a.ends_at)) FROM appointments a
                             WHERE a.professional_id = win.pid AND a.status IN ('booked', 'completed')
                               AND tstzrange(a.starts_at, a.ends_at) && win.r), '{}')
-                - coalesce((SELECT range_agg(tstzrange(t.starts_at, t.ends_at)) FROM time_off t
+                - coalesce((SELECT range_agg(tstzrange(t.starts_at, t.ends_at)) FROM time_off_all t
                             WHERE t.professional_id = win.pid
                               AND tstzrange(t.starts_at, t.ends_at) && win.r), '{}')
                 -- o que já passou, arredondado para o próximo passo da agenda

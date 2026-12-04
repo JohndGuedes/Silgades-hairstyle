@@ -16,9 +16,10 @@ const GAP = 8;
 /** Soltar além desta fração da largura do card já pede para cancelar. */
 const FULL_SWIPE = 0.55;
 
+import { AddToCalendar } from '../../ui/add-to-calendar';
 @Component({
   selector: 'app-my-appointments',
-  imports: [RouterLink, Icon, Thumb, BottomSheet],
+  imports: [AddToCalendar, RouterLink, Icon, Thumb, BottomSheet],
   template: `
     <div class="page">
       <div class="page-head"><h1>Meus agendamentos</h1></div>
@@ -125,6 +126,7 @@ const FULL_SWIPE = 0.55;
         </div>
 
         @if (isUpcoming(a)) {
+          <app-add-to-calendar class="cal" [appt]="a" />
           <p class="muted small rule">
             <app-icon name="info" /> Remarque ou cancele pelo app até {{ cancelHours() }} antes do horário.
           </p>
@@ -145,6 +147,9 @@ const FULL_SWIPE = 0.55;
     </app-bottom-sheet>
   `,
   styles: `
+    .cal {
+      margin: 1rem 0;
+    }
     .hint {
       display: flex;
       align-items: center;

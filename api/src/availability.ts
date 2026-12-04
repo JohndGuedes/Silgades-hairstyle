@@ -43,7 +43,7 @@ const IS_FREE = `NOT EXISTS (
            AND a.id IS DISTINCT FROM $6::uuid
            AND tstzrange(a.starts_at, a.ends_at) && tstzrange(c.starts_at, c.ends_at))
        AND NOT EXISTS (
-         SELECT 1 FROM time_off t
+         SELECT 1 FROM time_off_all t
          WHERE t.professional_id = $1
            AND tstzrange(t.starts_at, t.ends_at) && tstzrange(c.starts_at, c.ends_at))`;
 

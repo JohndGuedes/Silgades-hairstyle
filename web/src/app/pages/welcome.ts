@@ -100,7 +100,7 @@ function loadAppleJs(): Promise<void> {
       }
 
       <p class="legal">
-        <a routerLink="/termos">Termos de uso</a> · <a routerLink="/privacidade">Privacidade</a>
+        <a routerLink="/salao">O salão</a> · <a routerLink="/termos">Termos de uso</a> · <a routerLink="/privacidade">Privacidade</a>
       </p>
     </div>
     }

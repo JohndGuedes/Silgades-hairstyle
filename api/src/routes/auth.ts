@@ -10,13 +10,14 @@ import { HttpError } from '../http.js';
 import { extendSession, isStaff, openSession, requireAuth, signToken } from '../auth.js';
 import { audit } from '../audit.js';
 import { ERASED, eraseUser } from '../erase.js';
+import { fire, layout } from '../emails.js';
 import { sendMail } from '../mailer.js';
 import { emailSchema, nameSchema, optionalPhoneSchema, passwordError } from '../validation.js';
 
 export const authRouter = Router();
 const google = new OAuth2Client();
 
-const USER_FIELDS = 'id, name, email, phone, role';
+const USER_FIELDS = `id, name, email, phone, role, email_verified_at IS NOT NULL AS "emailVerified"`;
 
 /** Mesma pessoa mesmo com o e-mail escrito diferente (no Gmail, pontos e "+algo" não contam). */
 const SAME_EMAIL = 'email_key(email::text) = email_key($1)';
@@ -32,9 +33,11 @@ function session(user: any, remember: boolean, sid: string) {
 async function signedIn(req: Request, user: any, method: string, remember = true) {
   const row = await one(
     `UPDATE users SET last_login_at = now(),
-       role = CASE WHEN $2 <> '' AND email_key(email::text) = email_key($2) THEN 'admin' ELSE role END
+       role = CASE WHEN $2 <> '' AND email_key(email::text) = email_key($2) THEN 'admin' ELSE role END,
+       -- Google/Apple já confirmam o e-mail; o código do "esqueci a senha" também prova que a caixa é dela.
+       email_verified_at = CASE WHEN $3 THEN COALESCE(email_verified_at, now()) ELSE email_verified_at END
      WHERE id = $1 RETURNING ${USER_FIELDS}`,
-    [user.id, config.systemAdminEmail],
+    [user.id, config.systemAdminEmail, ['google', 'apple', 'reset'].includes(method)],
   );
   const sid = await openSession(req, row.id, method, remember);
   audit(req, 'login', { userId: row.id, userName: row.name, details: { method } });
@@ -87,6 +90,7 @@ authRouter.post('/register', async (req, res) => {
     [body.name, body.email, body.phone, hash],
   );
   audit(req, 'register', { userId: user.id, userName: user.name, details: { method: 'email' } });
+  fire(sendVerification(user.id));
   res.status(201).json(await signedIn(req, user, 'email', body.remember));
 });
 
@@ -213,6 +217,76 @@ authRouter.patch('/me', requireAuth, async (req, res) => {
     body.phone,
   ]);
   audit(req, 'profile_update', { userName: user.name });
+  res.json(user);
+});
+
+/* ---------- Confirmação de e-mail ---------- */
+
+const VERIFY_MINUTES = 30;
+
+/** Gera e envia o código de confirmação (o anterior deixa de valer). */
+async function sendVerification(userId: string) {
+  const user = await one('SELECT name, email, email_verified_at FROM users WHERE id = $1', [userId]);
+  if (!user?.email || user.email_verified_at) return;
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  await query('UPDATE email_verifications SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [userId]);
+  await query(
+    `INSERT INTO email_verifications (user_id, code_hash, expires_at) VALUES ($1, $2, now() + make_interval(mins => $3))`,
+    [userId, hashCode(code), VERIFY_MINUTES],
+  );
+  const salon = (await one('SELECT salon_name FROM settings'))?.salon_name ?? 'Sil Guedes';
+  const firstName = String(user.name).split(' ')[0];
+  await sendMail(
+    user.email,
+    `Seu código de confirmação: ${code}`,
+    `Olá, ${firstName}!
+
+Seu código para confirmar o e-mail é ${code}.
+Ele vale por ${VERIFY_MINUTES} minutos.
+
+Se não foi você, ignore este e-mail.`,
+    layout({
+      salon,
+      title: 'Confirme seu e-mail',
+      body: `<p>Olá, ${firstName}!</p><p>Use este código no app para confirmar seu e-mail:</p>
+        <p style="font-size:32px;font-weight:800;letter-spacing:8px;margin:12px 0">${code}</p>
+        <p>Ele vale por ${VERIFY_MINUTES} minutos.</p>`,
+      footer: 'Se você não criou uma conta, é só ignorar este e-mail.',
+    }),
+  );
+}
+
+/** Reenviar o código (no máximo 1 por minuto). */
+authRouter.post('/verify-email/resend', requireAuth, async (req, res) => {
+  const recent = await one(
+    `SELECT 1 FROM email_verifications WHERE user_id = $1 AND created_at > now() - interval '60 seconds'`,
+    [req.user!.id],
+  );
+  if (recent) throw new HttpError(429, 'Aguarde um minuto para pedir outro código.');
+  await sendVerification(req.user!.id);
+  res.json({ ok: true });
+});
+
+/** Confere o código e marca o e-mail como confirmado. */
+authRouter.post('/verify-email', requireAuth, async (req, res) => {
+  const { code } = z.object({ code: codeSchema }).parse(req.body);
+  const v = await one(
+    `SELECT id, code_hash, attempts FROM email_verifications
+      WHERE user_id = $1 AND used_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
+    [req.user!.id],
+  );
+  if (!v) throw new HttpError(400, 'Código expirado. Peça um novo.');
+  if (v.attempts >= RESET_MAX_ATTEMPTS) throw new HttpError(400, 'Muitas tentativas. Peça um novo código.');
+  if (!timingSafeEqual(Buffer.from(hashCode(code)), Buffer.from(v.code_hash))) {
+    await query('UPDATE email_verifications SET attempts = attempts + 1 WHERE id = $1', [v.id]);
+    throw new HttpError(400, 'Código incorreto.');
+  }
+  await query('UPDATE email_verifications SET used_at = now() WHERE id = $1', [v.id]);
+  const user = await one(
+    `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1 RETURNING ${USER_FIELDS}`,
+    [req.user!.id],
+  );
+  audit(req, 'email_verified');
   res.json(user);
 });
 

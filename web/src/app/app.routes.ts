@@ -15,6 +15,7 @@ export const routes: Routes = [
   // Públicas: o Google exige os links e as clientes podem ler sem entrar.
   { path: 'privacidade', loadComponent: () => import('./pages/privacy').then((m) => m.Privacy) },
   { path: 'termos', loadComponent: () => import('./pages/terms').then((m) => m.Terms) },
+  { path: 'salao', loadComponent: () => import('./pages/salon').then((m) => m.Salon) },
   {
     path: '',
     component: Shell,
@@ -36,6 +37,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/client/my-appointments').then((m) => m.MyAppointments),
       },
       { path: 'perfil', loadComponent: () => import('./pages/client/profile').then((m) => m.Profile) },
+      {
+        path: 'confirmar-email',
+        loadComponent: () => import('./pages/client/confirm-email').then((m) => m.ConfirmEmail),
+      },
       {
         path: 'admin',
         canActivate: [staffGuard],

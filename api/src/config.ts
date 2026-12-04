@@ -23,5 +23,9 @@ export const config = {
   /** Responsável pelos dados (LGPD), mostrado na política de privacidade. */
   privacyController: (process.env.PRIVACY_CONTROLLER_NAME || '').trim(),
   privacyEmail: (process.env.PRIVACY_CONTACT_EMAIL || '').trim(),
+  /** Endereço público do app (links nos e-mails e na prévia de compartilhamento). */
+  appUrl: (process.env.APP_URL || 'https://silguedes.com.br').replace(/\/$/, ''),
+  /** Endereço público da API (link do .ics nos e-mails). */
+  apiUrl: (process.env.API_URL || 'https://api.silguedes.com.br').replace(/\/$/, ''),
   timezone: process.env.SALON_TIMEZONE || 'America/Sao_Paulo',
 };

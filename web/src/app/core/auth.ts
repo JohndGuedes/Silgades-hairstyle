@@ -110,7 +110,9 @@ export class Auth {
   }
 
   homeUrl() {
-    return this.isStaff() ? '/admin/agenda' : '/inicio';
+    if (this.isStaff()) return '/admin/agenda';
+    // Cadastrou com senha e não confirmou o e-mail: abre a confirmação (dá para pular).
+    return this.user()?.emailVerified === false ? '/confirmar-email' : '/inicio';
   }
 
   private start(session: Session, method: LoginMethod, remember = true) {

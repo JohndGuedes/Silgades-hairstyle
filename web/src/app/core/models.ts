@@ -66,6 +66,20 @@ export interface SystemStats {
   logins7d: { ok: number; failed: number };
 }
 
+/** Salão fechado (feriado, recesso), de `from` a `to` (inclusive). */
+export interface Closure {
+  id: string;
+  from: string;
+  to: string;
+  reason: string | null;
+}
+
+export interface OpeningHours {
+  weekday: number;
+  open: string;
+  close: string;
+}
+
 export type LogKind = 'login' | 'agenda' | 'salao' | 'usuarios';
 
 /** Um aparelho conectado (cada login abre uma sessão). */
@@ -143,6 +157,8 @@ export interface User {
   email: string | null;
   phone: string | null;
   role: Role;
+  /** false: cadastrou com senha e ainda não confirmou o e-mail (não pode agendar). */
+  emailVerified?: boolean;
 }
 
 export interface Service {
@@ -230,6 +246,8 @@ export interface Appointment {
   service: { id: string; name: string; durationMin: number; imageUrl: string | null };
   professional: { id: string; name: string; imageUrl: string | null };
   client: { id: string; name: string; email: string | null; phone: string | null };
+  /** Chave do link .ics ("Adicionar ao calendário"). */
+  calendarKey?: string;
 }
 
 export interface Settings {
@@ -238,6 +256,14 @@ export interface Settings {
   minAdvanceMin: number;
   maxDaysAhead: number;
   cancelLimitMin: number;
+  /** Página do salão. */
+  address: string | null;
+  whatsapp: string | null;
+  instagram: string | null;
+  about: string | null;
+  /** Avisos por e-mail. */
+  notifyStaff: boolean;
+  emailClients: boolean;
   timezone: string;
   /** Responsável pelos dados (LGPD), vindo do servidor. */
   privacy?: { controller: string | null; email: string | null };

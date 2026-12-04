@@ -1,6 +1,6 @@
 {
-  "name": "Agenda do Salão",
-  "short_name": "Agenda",
+  "name": "Sil Guedes",
+  "short_name": "Sil Guedes",
   "display": "standalone",
   "scope": "./",
   "start_url": "./",
@@ -75,5 +75,6 @@
   "theme_color": "#ebe4e1",
   "background_color": "#ebe4e1",
   "lang": "pt-BR",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "description": "Agende seu horário no salão Sil Guedes"
 }

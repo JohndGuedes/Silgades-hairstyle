@@ -19,9 +19,10 @@ const PERIODS = [
   { key: 'noite', label: 'Noite', test: (t: string) => t >= '18:00' },
 ];
 
+import { AddToCalendar } from '../../ui/add-to-calendar';
 @Component({
   selector: 'app-book',
-  imports: [FormsModule, RouterLink, Calendar, Icon, Thumb],
+  imports: [AddToCalendar, FormsModule, RouterLink, Calendar, Icon, Thumb],
   template: `
     <div class="page">
       @if (step() !== 'done') {
@@ -203,6 +204,8 @@ const PERIODS = [
               </div>
             </div>
 
+            <app-add-to-calendar class="cal" [appt]="booked()!" />
+
             <div class="stack done-actions">
               <a class="btn accent block big" routerLink="/meus-horarios">Ver meus agendamentos</a>
               <a class="btn ghost block big" routerLink="/inicio">Voltar ao início</a>
@@ -213,6 +216,9 @@ const PERIODS = [
     </div>
   `,
   styles: `
+    .cal {
+      margin: 1rem 0;
+    }
     /* Legenda do calendário: amostras iguais aos dias. */
     .legend {
       display: flex;
@@ -637,6 +643,12 @@ export class Book implements OnInit {
     } catch (e: any) {
       this.error.set(errorMessage(e));
       // Horário tomado por outra pessoa: volta para a grade atualizada.
+      // E-mail ainda não confirmado: leva para a confirmação.
+      if (e?.status === 403 && /e-mail/i.test(this.error())) {
+        this.toast.error(this.error());
+        this.router.navigateByUrl('/confirmar-email');
+        return;
+      }
       if (e?.status === 409 && /hor[aá]rio/i.test(this.error())) {
         this.toast.error(this.error());
         this.step.set('time');

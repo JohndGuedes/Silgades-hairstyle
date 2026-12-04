@@ -15,6 +15,8 @@ import {
   TimeOff,
   User,
   WorkingHour,
+  Closure,
+  OpeningHours,
   AuditEntry,
   LogKind,
   Role,
@@ -70,6 +72,13 @@ export class Api {
     this.post<Session>('/auth/register', data);
   refresh = () => this.post<Session>('/auth/refresh');
   logout = () => this.post<void>('/auth/logout');
+  verifyEmail = (code: string) => this.post<User>('/auth/verify-email', { code });
+  resendVerification = () => this.post<{ ok: true }>('/auth/verify-email/resend');
+  salonHours = () => this.get<OpeningHours[]>('/salon/hours');
+  closures = () => this.get<Closure[]>('/closures');
+  addClosure = (c: Omit<Closure, 'id'>) => this.post<Closure>('/admin/closures', c);
+  deleteClosure = (id: string) => this.delete(`/admin/closures/${id}`);
+  closureConflicts = (from: string, to: string) => this.get<Appointment[]>('/admin/closures/conflicts', { from, to });
   /** LGPD: tudo o que o salão guarda sobre a pessoa. */
   exportMyData = () => this.get<unknown>('/auth/me/export');
   /** LGPD: exclui a conta e o histórico na hora. */

@@ -75,6 +75,11 @@ interface MenuItem {
           <span>{{ downloading() ? 'Preparando…' : 'Baixar meus dados' }}</span>
           <app-icon class="chev" name="chevron-right" />
         </button>
+        <a routerLink="/salao">
+          <app-icon name="pin" />
+          <span>Endereço, horários e contato do salão</span>
+          <app-icon class="chev" name="chevron-right" />
+        </a>
         <a routerLink="/privacidade">
           <app-icon name="info" />
           <span>Política de privacidade</span>

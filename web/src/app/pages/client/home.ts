@@ -42,6 +42,20 @@ import { Thumb } from '../../ui/thumb';
         </button>
       </header>
 
+      @if (unverified()) {
+        <a class="verify" routerLink="/confirmar-email">
+          <app-icon name="mail" />
+          <span><strong>Confirme seu e-mail</strong> para poder agendar.</span>
+          <app-icon name="chevron-right" class="chev" />
+        </a>
+      }
+
+      <a class="salon-link" routerLink="/salao">
+        <app-icon name="pin" />
+        <span>Endereço, horários e contato do salão</span>
+        <app-icon name="chevron-right" class="chev" />
+      </a>
+
       <form class="search-row" (submit)="$event.preventDefault(); search()">
         <input type="search" placeholder="Buscar serviços..." aria-label="Buscar serviço" name="q" [(ngModel)]="q" />
         <button class="search-btn" type="submit" aria-label="Buscar"><app-icon name="search" /></button>
@@ -168,6 +182,43 @@ import { Thumb } from '../../ui/thumb';
     </app-side-sheet>
   `,
   styles: `
+    .verify,
+    .salon-link {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      margin: 0 0 0.75rem;
+      padding: 0.8rem 0.9rem;
+      border-radius: var(--radius);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.92rem;
+    }
+    .verify {
+      background: var(--ink);
+      color: var(--on-ink);
+    }
+    .salon-link {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-weight: 600;
+    }
+    .verify span,
+    .salon-link span {
+      flex: 1;
+    }
+    .verify app-icon,
+    .salon-link app-icon {
+      flex: none;
+      width: 20px;
+      height: 20px;
+    }
+    .verify .chev,
+    .salon-link .chev {
+      width: 16px;
+      height: 16px;
+      opacity: 0.7;
+    }
     .top {
       display: flex;
       align-items: flex-start;
@@ -641,6 +692,7 @@ import { Thumb } from '../../ui/thumb';
 export class Home {
   private catalog = inject(Catalog);
   private auth = inject(Auth);
+  protected unverified = computed(() => this.auth.user()?.emailVerified === false);
   private router = inject(Router);
   protected money = formatMoney;
   protected duration = formatDuration;
