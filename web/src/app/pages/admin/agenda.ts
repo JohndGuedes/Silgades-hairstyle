@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { Calendar } from '../../ui/calendar';
 import { Icon, serviceIcon } from '../../ui/icon';
@@ -533,6 +533,40 @@ export class Agenda {
   constructor() {
     this.api.adminProfessionals().then((p) => this.professionals.set(p.filter((x) => x.active)), () => {});
     this.load();
+
+    // Agenda sempre em dia: a cada minuto e ao voltar para o app (agendamentos feitos em outro
+    // aparelho, pela cliente ou por outra pessoa da equipe aparecem sem recarregar).
+    const refresh = () => {
+      if (document.visibilityState === 'visible') this.refresh();
+    };
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    });
+  }
+
+  /** Atualiza lista, horários vazios e o anel do calendário sem mostrar carregando. */
+  private async refresh() {
+    const date = this.date();
+    this.reloadMonth();
+    this.loadFree();
+    try {
+      const list = await this.api.agenda(date, date, this.proId() ?? undefined);
+      if (date === this.date()) this.items.set(list);
+    } catch {
+      /* tenta de novo no próximo ciclo */
+    }
+  }
+
+  /** Recarrega o anel do mês exibido (ou do mês do dia aberto, se o calendário ainda não avisou). */
+  private reloadMonth() {
+    const d = this.date();
+    const last = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0).getDate();
+    this.loadMonth(this.month ?? { from: `${d.slice(0, 8)}01`, to: `${d.slice(0, 8)}${String(last).padStart(2, '0')}` });
   }
 
   protected go(date: string) {
@@ -554,7 +588,7 @@ export class Agenda {
   protected onCreated() {
     this.draft.set(null);
     this.load();
-    if (this.month) this.loadMonth(this.month);
+    this.reloadMonth();
   }
 
   /** Agendamento tocado: abre o painel de detalhes e ações. */
@@ -562,7 +596,7 @@ export class Agenda {
   protected onChanged() {
     this.opened.set(null);
     this.load();
-    if (this.month) this.loadMonth(this.month);
+    this.reloadMonth();
   }
 
   protected toggleFree() {
@@ -591,6 +625,8 @@ export class Agenda {
     this.month = range;
     try {
       const list = await this.api.occupancy(range.from, range.to, this.proId() ?? undefined);
+      // Trocou de mês enquanto carregava: ignora a resposta antiga.
+      if (this.month !== range) return;
       this.occupancy.set(
         new Map(list.filter((d) => d.capacityMin > 0).map((d) => [d.date, d.bookedMin / d.capacityMin] as const)),
       );
