@@ -13,9 +13,9 @@ const CLOSE_AT = 110;
   selector: 'app-bottom-sheet',
   template: `
     @if (visible()) {
-      <div class="backdrop" [class.in]="shown()" (click)="close()"></div>
+      <div class="backdrop" [class.in]="shown()" [class.blur]="blur()" (click)="close()"></div>
       <section class="sheet" role="dialog" aria-modal="true" [attr.aria-label]="label()"
-        [class.in]="shown()" [class.dragging]="dragging()"
+        [class.in]="shown()" [class.dragging]="dragging()" [class.tall]="tall()"
         [style.transform]="shown() ? 'translateY(' + dragY() + 'px)' : null"
         (transitionend)="onTransitionEnd()">
         <div class="grab" (pointerdown)="down($event)" (pointermove)="move($event)"
@@ -38,6 +38,12 @@ const CLOSE_AT = 110;
     .backdrop.in {
       opacity: 1;
     }
+    /* Fundo embaçado (a agenda fica desfocada atrás do painel). */
+    .backdrop.blur {
+      background: rgb(29 28 37 / 28%);
+      -webkit-backdrop-filter: blur(10px) saturate(120%);
+      backdrop-filter: blur(10px) saturate(120%);
+    }
     .sheet {
       position: fixed;
       left: 0;
@@ -54,6 +60,17 @@ const CLOSE_AT = 110;
       box-shadow: 0 -10px 40px rgb(29 28 37 / 18%);
       transform: translateY(100%);
       transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1);
+    }
+    /* Altura fixa: o conteúdo cuida da própria rolagem e do rodapé (ex.: etapas). */
+    .sheet.tall {
+      height: 88dvh;
+    }
+    .sheet.tall .content {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      padding-bottom: 0;
     }
     .sheet.dragging {
       transition: none;
@@ -88,6 +105,10 @@ const CLOSE_AT = 110;
 export class BottomSheet {
   readonly open = input(false);
   readonly label = input('');
+  /** Desfoca o que está atrás do painel. */
+  readonly blur = input(false);
+  /** Altura fixa (88% da tela) e sem folga embaixo: o conteúdo traz o próprio rodapé. */
+  readonly tall = input(false);
   readonly closed = output<void>();
 
   /** No DOM (inclui a animação de saída) e já na posição final. */

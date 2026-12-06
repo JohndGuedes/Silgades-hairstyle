@@ -4,7 +4,9 @@ import { config } from './config.js';
 // Retorna DATE como string 'YYYY-MM-DD' em vez de Date (evita deslocamento de fuso).
 pg.types.setTypeParser(1082, (v) => v);
 
-export const pool = new pg.Pool({ connectionString: config.databaseUrl });
+// JIT desligado: as consultas de horários usam generate_series, o Postgres superestima as linhas e
+// gastava ~650 ms compilando JIT numa consulta que roda em poucos milissegundos.
+export const pool = new pg.Pool({ connectionString: config.databaseUrl, options: '-c jit=off' });
 
 export async function query<T extends pg.QueryResultRow = any>(text: string, params: unknown[] = []) {
   const result = await pool.query<T>(text, params);

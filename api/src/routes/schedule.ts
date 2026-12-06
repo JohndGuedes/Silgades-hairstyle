@@ -410,6 +410,35 @@ scheduleRouter.patch('/admin/appointments/:id', requireStaff, async (req, res) =
   res.json(appt);
 });
 
+/**
+ * Busca da agenda: por serviço, nome da cliente, WhatsApp ou valor (sem ligar para acentos).
+ * Os próximos vêm primeiro (do mais perto ao mais longe); depois os que já passaram, do mais recente.
+ */
+const FOLD = (sql: string) => `translate(lower(${sql}), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')`;
+scheduleRouter.get('/admin/search', requireStaff, async (req, res) => {
+  const q = z
+    .object({ q: z.string().trim().min(1).max(100), limit: z.coerce.number().int().min(1).max(100).default(50) })
+    .parse(req.query);
+  const digits = q.q.replace(/\D/g, '');
+  // "80", "80,50", "R$ 80" → valor em centavos.
+  const money = /^\s*(r\$)?\s*\d{1,6}([.,]\d{1,2})?\s*$/i.test(q.q)
+    ? Math.round(Number(q.q.replace(/r\$/i, '').trim().replace(',', '.')) * 100)
+    : null;
+  res.json(
+    await apptQuery(
+      `WHERE ${FOLD('s.name')} LIKE '%' || ${FOLD('$1')} || '%'
+          OR ${FOLD('u.name')} LIKE '%' || ${FOLD('$1')} || '%'
+          OR (length($2) >= 4 AND regexp_replace(coalesce(u.phone, ''), '\\D', '', 'g') LIKE '%' || $2 || '%')
+          OR ($3::int IS NOT NULL AND a.price_cents = $3)
+       ORDER BY a.starts_at < now(),
+                CASE WHEN a.starts_at >= now() THEN a.starts_at END,
+                a.starts_at DESC
+       LIMIT $4`,
+      [q.q, digits, money, q.limit],
+    ),
+  );
+});
+
 /** Horários livres para o admin marcar (sem antecedência mínima nem limite de dias). */
 scheduleRouter.get('/admin/availability', requireStaff, async (req, res) => {
   const q = z

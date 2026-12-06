@@ -6,27 +6,30 @@ import { SwipeDelete } from '../../ui/swipe-delete';
 import { BottomSheet } from '../../ui/bottom-sheet';
 import { NewAppointment } from './new-appointment';
 import { AppointmentDetails } from './appointment-details';
+import { AgendaSearch } from './agenda-search';
+import { WaMenu } from './wa-menu';
 import { Api, errorMessage } from '../../core/api';
 import { STATUS_LABEL, addDays, formatMoney, longDate, todayStr, whatsappLink } from '../../core/format';
-import { Appointment, AppointmentStatus, FreeSlot, Professional } from '../../core/models';
+import { Appointment, AppointmentStatus, Professional } from '../../core/models';
 import { Toast } from '../../core/toast';
 
 const CAL_OPEN_KEY = 'salao.agenda.calendar';
 
 @Component({
   selector: 'app-agenda',
-  imports: [Calendar, Icon, NgTemplateOutlet, SwipeDelete, BottomSheet, NewAppointment, AppointmentDetails],
+  imports: [Calendar, Icon, NgTemplateOutlet, SwipeDelete, BottomSheet, NewAppointment, AppointmentDetails, AgendaSearch, WaMenu],
   template: `
     <div class="page">
       <div class="page-head">
         <h1 class="spacer">Agenda</h1>
-        @if (date() !== today) {
-          <button class="btn ghost sm" type="button" (click)="go(today)">Hoje</button>
-        }
-        <!-- Mostra/esconde os horários vazios na lista (padrão: escondidos). -->
-        <button class="icon-btn head-toggle" type="button" [class.on]="showFree()" (click)="toggleFree()"
-          [attr.aria-pressed]="showFree()" [attr.aria-label]="showFree() ? 'Esconder horários vazios' : 'Ver horários vazios'">
-          <app-icon name="clock" />
+        <!-- Busca: a lupa cresce no lugar e vira a barra de pesquisa. -->
+        <button #lensBtn class="icon-btn head-toggle" type="button" aria-label="Buscar na agenda"
+          [style.visibility]="searchFrom() ? 'hidden' : null" (click)="openSearch(lensBtn)">
+          <app-icon name="search" />
+        </button>
+        <!-- Novo agendamento: abre o painel de etapas. -->
+        <button class="icon-btn head-toggle" type="button" aria-label="Novo agendamento" (click)="creating.set(true)">
+          <app-icon name="plus" />
         </button>
         <!-- Abre/fecha o calendário; fica aberto enquanto se escolhe dias. -->
         <button class="icon-btn head-toggle" type="button" [class.on]="showCal()" (click)="toggleCal()"
@@ -37,19 +40,24 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
 
       @if (showCal()) {
         <div class="card calcard">
-          <app-calendar [selected]="date()" [today]="today" [fill]="occupancy()"
+          <ng-container *ngTemplateOutlet="todayTag" />
+          <app-calendar [selected]="date()" [today]="today" [min]="today" [fill]="occupancy()" [square]="true"
             (select)="go($event)" (monthChange)="loadMonth($event)" />
           <ul class="legend" aria-label="Legenda do calendário">
-            <li><span class="sw" style="--fill: 0"></span>Livre</li>
-            <li><span class="sw" style="--fill: 0.5"></span>Enchendo</li>
-            <li><span class="sw" style="--fill: 1"></span>Lotado</li>
+            <li><span class="sw"></span>Livre</li>
+            <li><span class="sw half"></span>Enchendo</li>
+            <li><span class="sw full"></span>Lotado</li>
           </ul>
         </div>
       }
 
       <div class="card datecard">
+        @if (!showCal()) {
+          <ng-container *ngTemplateOutlet="todayTag" />
+        }
         <div class="datebar">
-          <button class="icon-btn" type="button" aria-label="Dia anterior" (click)="go(addDays(date(), -1))">
+          <button class="icon-btn" type="button" aria-label="Dia anterior" [disabled]="date() <= today"
+            (click)="go(addDays(date(), -1))">
             <app-icon name="chevron-left" />
           </button>
           <span class="date-label cap">{{ long(date()) }}</span>
@@ -78,29 +86,20 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
 
         <div class="stack">
           @for (row of rows(); track row.key) {
-            @if (row.free; as f) {
-              <!-- Horário vazio: mesmo card, sem dados, só com o horário. -->
-              <button type="button" class="appt free" (click)="openNew(f)"
-                [attr.aria-label]="'Marcar horário das ' + f.time">
-                <span class="appt-shape" aria-hidden="true"><i class="top"></i><i class="body"></i><i class="curve"></i></span>
-                <span class="appt-tile empty-tile" aria-hidden="true"><app-icon name="plus" /></span>
-                <div class="appt-info">
-                  <span class="appt-title">Horário livre</span>
-                  <span class="ph" style="width: 55%"></span>
-                  <span class="ph" style="width: 32%"></span>
-                </div>
-                <div class="appt-foot">
-                  <app-icon name="clock" />
-                  <span>{{ f.time }} ~ {{ f.endTime }}</span>
-                  @if (professionals().length > 1 && !proId()) {
-                    <span class="free-pro">{{ f.professionalName }}</span>
-                  }
-                </div>
-              </button>
-            } @else if (row.appt; as a) {
+            @if (row.appt; as a) {
               @if (a.status === 'cancelled') {
                 <!-- Cancelado: arrastar para a esquerda remove da agenda. -->
                 <app-swipe-delete (removed)="remove(a)">
+                  <ng-container *ngTemplateOutlet="card; context: { $implicit: a }" />
+                </app-swipe-delete>
+              } @else if (a.status === 'booked') {
+                <!-- Agendado: arrastar para a direita dá como concluído (o card fica, com a etiqueta). -->
+                <app-swipe-delete direction="right" [keep]="true" icon="check" tone="ok" (removed)="toggleDone(a)">
+                  <ng-container *ngTemplateOutlet="card; context: { $implicit: a }" />
+                </app-swipe-delete>
+              } @else if (a.status === 'completed') {
+                <!-- Concluído: arrastar para a direita de novo desmarca (volta para agendado). -->
+                <app-swipe-delete direction="right" [keep]="true" icon="x" (removed)="toggleDone(a)">
                   <ng-container *ngTemplateOutlet="card; context: { $implicit: a }" />
                 </app-swipe-delete>
               } @else {
@@ -108,19 +107,27 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
               }
             }
           } @empty {
-            <p class="card empty">{{ showFree() ? 'Nenhum agendamento nem horário livre neste dia.' : 'Nenhum agendamento neste dia.' }}</p>
+            <p class="card empty">Nenhum agendamento neste dia.</p>
           }
         </div>
       }
     </div>
 
-    <!-- Marcar manualmente a partir de um horário vazio. -->
-    <app-bottom-sheet [open]="!!draft()" label="Novo agendamento" (closed)="draft.set(null)">
-      @if (draft(); as d) {
-        <app-new-appointment [date]="date()" [startsAt]="d.startsAt" [professionalId]="d.professionalId"
-          (created)="onCreated()" />
+    @if (searchFrom(); as r) {
+      <app-agenda-search [from]="r" (pick)="picked = $event" (closed)="onSearchClosed()" />
+    }
+
+    <!-- Novo agendamento em etapas, subindo de baixo com o fundo embaçado. -->
+    <app-bottom-sheet [open]="creating()" [blur]="true" [tall]="true" label="Novo agendamento" (closed)="creating.set(false)">
+      @if (creating()) {
+        <app-new-appointment [date]="date()" [professionalId]="proId()"
+          (created)="onCreated($event)" (cancel)="creating.set(false)" />
       }
     </app-bottom-sheet>
+
+    @if (waOpen(); as w) {
+      <app-wa-menu [appt]="w.appt" [from]="w.from" (closed)="waOpen.set(null)" (marked)="onWaMarked($event)" />
+    }
 
     <!-- Detalhes e ações do agendamento tocado. -->
     <app-bottom-sheet [open]="!!opened()" label="Detalhes do agendamento" (closed)="opened.set(null)">
@@ -128,6 +135,13 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
         <app-appointment-details [appt]="o" (changed)="onChanged()" />
       }
     </app-bottom-sheet>
+
+    <!-- "Hoje": etiqueta no canto de cima do calendário (ou da data, com ele fechado), vazando a borda. -->
+    <ng-template #todayTag>
+      @if (date() !== today) {
+        <button class="today-tag" type="button" (click)="go(today)">Ir para hoje <app-icon name="chevron-right" /></button>
+      }
+    </ng-template>
 
     <ng-template #card let-a>
       <div class="appt tappable" [class.dim]="a.status === 'cancelled' || a.status === 'no_show'"
@@ -154,20 +168,6 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
                 }
               </span>
             </div>
-            @if (wa(a.client.phone); as link) {
-              <a class="contact" [href]="link" target="_blank" rel="noopener" [attr.aria-label]="'WhatsApp de ' + a.client.name"
-                (click)="$event.stopPropagation()">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path class="wa-bubble" d="M3.6 20.4l1.2-4.1a8.6 8.6 0 1 1 3.3 3.1Z" />
-                  <path class="wa-phone" d="M9.1 7.6c.2-.3.4-.4.7-.4h.5c.2 0 .4.1.5.4l.7 1.6c.1.2 0 .5-.1.7l-.5.6c-.1.1-.1.3 0 .5.6 1.1 1.5 2 2.6 2.6.2.1.4.1.5 0l.6-.6c.2-.2.4-.2.7-.1l1.6.7c.3.1.4.3.4.5v.5c0 .3-.1.5-.4.7-.5.4-1.3.6-2 .4-2.6-.7-4.6-2.7-5.3-5.3-.2-.7 0-1.4.3-1.9Z" />
-                </svg>
-              </a>
-            } @else if (a.client.phone) {
-              <a class="contact" [href]="'tel:' + a.client.phone" [attr.aria-label]="'Ligar para ' + a.client.name"
-                (click)="$event.stopPropagation()">
-                <app-icon name="phone" />
-              </a>
-            }
           </div>
           @if (a.notes) {
             <div class="notes">“{{ a.notes }}”</div>
@@ -178,6 +178,22 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
           <span>{{ a.time }} ~ {{ a.endTime }}</span>
           @if (a.status !== 'booked') {
             <span class="chip" [class]="a.status">{{ statusLabel(a.status) }}</span>
+          }
+          @if (wa(a.client.phone)) {
+            <!-- WhatsApp: abre o menu flutuante (lembrete, confirmação, mensagem). -->
+            <button #waBtn type="button" class="contact" [attr.aria-label]="'WhatsApp de ' + a.client.name"
+              aria-haspopup="menu" [style.visibility]="waOpen()?.appt?.id === a.id ? 'hidden' : null"
+              (click)="$event.stopPropagation(); openWa(a, waBtn)" (keydown.enter)="$event.stopPropagation()">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path class="wa-bubble" d="M3.6 20.4l1.2-4.1a8.6 8.6 0 1 1 3.3 3.1Z" />
+                <path class="wa-phone" d="M9.1 7.6c.2-.3.4-.4.7-.4h.5c.2 0 .4.1.5.4l.7 1.6c.1.2 0 .5-.1.7l-.5.6c-.1.1-.1.3 0 .5.6 1.1 1.5 2 2.6 2.6.2.1.4.1.5 0l.6-.6c.2-.2.4-.2.7-.1l1.6.7c.3.1.4.3.4.5v.5c0 .3-.1.5-.4.7-.5.4-1.3.6-2 .4-2.6-.7-4.6-2.7-5.3-5.3-.2-.7 0-1.4.3-1.9Z" />
+              </svg>
+            </button>
+          } @else if (a.client.phone) {
+            <a class="contact" [href]="'tel:' + a.client.phone" [attr.aria-label]="'Ligar para ' + a.client.name"
+              (click)="$event.stopPropagation()">
+              <app-icon name="phone" />
+            </a>
           }
         </div>
       </div>
@@ -197,13 +213,50 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
       font-weight: 700;
       text-align: center;
     }
+    .head-toggle {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+    }
+    .head-toggle + .head-toggle {
+      margin-left: -0.4rem;
+    }
     .head-toggle app-icon {
-      width: 20px;
-      height: 20px;
+      width: 17px;
+      height: 17px;
     }
     .head-toggle.on {
       border-color: var(--ink);
-      background: var(--soft);
+      background: var(--ink);
+      color: #fff;
+    }
+    .calcard,
+    .datecard {
+      position: relative;
+    }
+    .today-tag app-icon {
+      width: 12px;
+      height: 12px;
+    }
+    .today-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      position: absolute;
+      top: -11px;
+      right: 14px;
+      z-index: 1;
+      padding: 0.2rem 0.45rem 0.2rem 0.65rem;
+      border: 0;
+      border-radius: 8px;
+      background: var(--ink);
+      color: #fff;
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      box-shadow: 0 4px 12px rgb(29 28 37 / 18%);
+      cursor: pointer;
     }
     .calcard {
       margin-bottom: 0.75rem;
@@ -229,10 +282,14 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
     .sw {
       width: 11px;
       height: 11px;
-      border-radius: 50%;
-      background: conic-gradient(var(--accent) calc(var(--fill) * 1turn), var(--sand) 0);
-      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
-      mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+      border-radius: 3px;
+      border: 1px solid var(--sand);
+    }
+    .sw.half {
+      border-color: var(--accent) var(--accent) var(--sand) var(--sand);
+    }
+    .sw.full {
+      border-color: var(--accent);
     }
     .cap::first-letter {
       text-transform: uppercase;
@@ -412,18 +469,28 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
     /* WhatsApp: só o ícone, num botão redondo pequeno à direita. */
     .contact {
       display: grid;
+      padding: 0;
+      border: 0;
+      cursor: pointer;
       flex: none;
       place-items: center;
-      width: 36px;
-      height: 36px;
       border-radius: 50%;
       background: var(--soft);
       color: var(--ink);
     }
     .contact svg,
     .contact app-icon {
-      width: 19px;
-      height: 19px;
+      width: 15px;
+      height: 15px;
+    }
+    /* No rodapé, à direita do horário: pequeno, sem aumentar a altura da linha. */
+    .appt-foot .contact {
+      width: 28px;
+      height: 28px;
+      margin: -0.3rem 0 -0.3rem auto;
+    }
+    .appt-foot .chip + .contact {
+      margin-left: 0.4rem;
     }
     .wa-bubble {
       fill: none;
@@ -433,44 +500,6 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
     }
     .wa-phone {
       fill: currentColor;
-    }
-    /* Card de horário vazio: mesmo formato, conteúdo "em branco"; tocável. */
-    button.appt {
-      width: 100%;
-      padding: 0;
-      border: 0;
-      background: none;
-      color: inherit;
-      font: inherit;
-      text-align: left;
-      cursor: pointer;
-    }
-    button.appt:active .appt-shape i,
-    button.appt:active .empty-tile {
-      filter: brightness(0.97);
-    }
-    .appt.free .appt-title {
-      color: var(--muted);
-      font-weight: 600;
-    }
-    .empty-tile {
-      border: 1.5px dashed var(--sand);
-      background: transparent;
-      color: var(--sand);
-    }
-    .empty-tile app-icon {
-      width: 22px;
-      height: 22px;
-    }
-    .ph {
-      display: block;
-      height: 9px;
-      margin-top: 0.3rem;
-      border-radius: 999px;
-      background: var(--soft);
-    }
-    .free-pro {
-      margin-left: auto;
     }
     /* Rodapé do card: horário pequeno. */
     .appt-foot {
@@ -513,17 +542,12 @@ export class Agenda {
   protected items = signal<Appointment[] | null>(null);
   /** Lembra se o calendário ficou aberto da última vez. */
   protected showCal = signal(localStorage.getItem(CAL_OPEN_KEY) === '1');
-  /** Horários vazios na lista: desligado por padrão. */
-  protected showFree = signal(false);
-  protected free = signal<FreeSlot[]>([]);
-  /** Agendamentos e (se ligado) horários vazios, em ordem de horário. */
-  protected rows = computed(() => {
-    const appts = (this.items() ?? []).map((a) => ({ key: a.id, at: a.startsAt, appt: a, free: null }));
-    const free = this.showFree()
-      ? this.free().map((f) => ({ key: `free-${f.professionalId}-${f.startsAt}`, at: f.startsAt, appt: null, free: f }))
-      : [];
-    return [...appts, ...free].sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
-  });
+  /** Agendamentos do dia, em ordem de horário. */
+  protected rows = computed(() =>
+    (this.items() ?? [])
+      .map((a) => ({ key: a.id, appt: a }))
+      .sort((x, y) => Date.parse(x.appt.startsAt) - Date.parse(y.appt.startsAt)),
+  );
   /** Por dia, quanto da jornada já está reservado (0 a 1): o anel do calendário. */
   protected occupancy = signal<Map<string, number>>(new Map());
 
@@ -549,11 +573,10 @@ export class Agenda {
     });
   }
 
-  /** Atualiza lista, horários vazios e o anel do calendário sem mostrar carregando. */
+  /** Atualiza a lista e o anel do calendário sem mostrar carregando. */
   private async refresh() {
     const date = this.date();
     this.reloadMonth();
-    this.loadFree();
     try {
       const list = await this.api.agenda(date, date, this.proId() ?? undefined);
       if (date === this.date()) this.items.set(list);
@@ -580,15 +603,42 @@ export class Agenda {
   }
 
   private month?: { from: string; to: string };
-  /** Horário vazio tocado: abre o "Novo agendamento" com ele pré-selecionado. */
-  protected draft = signal<FreeSlot | null>(null);
-  protected openNew(f: FreeSlot) {
-    this.draft.set(f);
-  }
-  protected onCreated() {
-    this.draft.set(null);
-    this.load();
+  /** Painel de novo agendamento aberto. */
+  protected creating = signal(false);
+  /** Agendou: fecha o painel e mostra o dia do novo agendamento. */
+  protected onCreated(a: Appointment) {
+    this.creating.set(false);
+    if (a.date !== this.date()) this.go(a.date);
+    else this.load();
     this.reloadMonth();
+  }
+
+  /** Busca aberta: guarda onde está a lupa, para a barra crescer dali. */
+  protected searchFrom = signal<DOMRect | null>(null);
+  protected picked: Appointment | null = null;
+  protected openSearch(btn: HTMLElement) {
+    this.picked = null;
+    this.searchFrom.set(btn.getBoundingClientRect());
+  }
+  /** Busca fechou: se escolheu um agendamento, vai para o dia dele e abre os detalhes. */
+  protected onSearchClosed() {
+    this.searchFrom.set(null);
+    const a = this.picked;
+    this.picked = null;
+    if (!a) return;
+    if (a.date !== this.date()) this.go(a.date);
+    // Depois que a busca sai da tela (ela libera a rolagem ao sair; o painel trava de novo).
+    setTimeout(() => this.opened.set(a));
+  }
+
+  /** Menu do WhatsApp aberto: o agendamento e onde está o ícone tocado. */
+  protected waOpen = signal<{ appt: Appointment; from: DOMRect } | null>(null);
+  protected openWa(a: Appointment, btn: HTMLElement) {
+    this.waOpen.set({ appt: a, from: btn.getBoundingClientRect() });
+  }
+  /** Confirmação/lembrete enviado: atualiza o card (a data de envio aparece no menu). */
+  protected onWaMarked(u: Appointment) {
+    this.items.update((list) => list?.map((x) => (x.id === u.id ? u : x)) ?? list);
   }
 
   /** Agendamento tocado: abre o painel de detalhes e ações. */
@@ -597,22 +647,6 @@ export class Agenda {
     this.opened.set(null);
     this.load();
     this.reloadMonth();
-  }
-
-  protected toggleFree() {
-    this.showFree.update((v) => !v);
-    if (this.showFree()) this.loadFree();
-  }
-
-  private async loadFree() {
-    if (!this.showFree()) return;
-    const date = this.date();
-    try {
-      const list = await this.api.freeSlots(date, this.proId() ?? undefined);
-      if (date === this.date()) this.free.set(list);
-    } catch (e) {
-      this.toast.error(errorMessage(e));
-    }
   }
 
   protected toggleCal() {
@@ -637,14 +671,41 @@ export class Agenda {
 
   private async load() {
     this.items.set(null);
-    this.free.set([]);
-    this.loadFree();
     try {
       this.items.set(await this.api.agenda(this.date(), this.date(), this.proId() ?? undefined));
     } catch (e) {
       this.items.set([]);
       this.toast.error(errorMessage(e));
     }
+  }
+
+  /** Arrastou para a direita: agendado vira concluído e concluído volta a agendado, com "Desfazer". */
+  protected async toggleDone(a: Appointment) {
+    const from = a.status;
+    const to: AppointmentStatus = from === 'completed' ? 'booked' : 'completed';
+    const set = (status: AppointmentStatus) =>
+      this.items.update((list) => list?.map((x) => (x.id === a.id ? { ...x, status } : x)) ?? list);
+    set(to);
+    try {
+      await this.api.setStatus(a.id, to);
+    } catch (e) {
+      set(from);
+      this.toast.error(errorMessage(e));
+      return;
+    }
+    this.toast.undo(
+      `${to === 'completed' ? 'Concluído' : 'Desmarcado'}: ${a.client.name}`,
+      async () => {
+        set(from);
+        try {
+          await this.api.setStatus(a.id, from);
+        } catch (e) {
+          this.toast.error(errorMessage(e));
+          this.load();
+        }
+      },
+      () => {},
+    );
   }
 
   /**

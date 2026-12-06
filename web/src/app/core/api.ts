@@ -144,6 +144,8 @@ export class Api {
     this.get<Slot[]>('/admin/availability', { professionalId, serviceId, date, ignoreId });
   adminBook = (data: { clientId: string; professionalId: string; serviceId: string; startsAt: string; notes?: string }) =>
     this.post<Appointment>('/admin/appointments', data);
+  /** Busca na agenda por serviço, cliente, WhatsApp ou valor. */
+  searchAgenda = (q: string, limit = 50) => this.get<Appointment[]>('/admin/search', { q, limit });
   freeSlots = (date: string, professionalId?: string) =>
     this.get<FreeSlot[]>('/admin/free', { date, professionalId });
   occupancy = (from: string, to: string, professionalId?: string) =>

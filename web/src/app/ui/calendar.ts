@@ -60,6 +60,7 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
       }
       @for (cell of cells(); track cell.date) {
         <button type="button" class="day"
+          [class.square]="square()"
           [class.selected]="cell.date === selected()"
           [class.today]="cell.date === today()"
           [class.marked]="cell.marked"
@@ -69,6 +70,13 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
           [attr.aria-pressed]="cell.date === selected()"
           [attr.aria-label]="ariaLabel(cell)"
           (click)="pick(cell)">
+          @if (square() && cell.open) {
+            <!-- Anel retangular: começa no meio do topo e segue no sentido horário. -->
+            <svg class="ring" viewBox="0 0 42 42" aria-hidden="true">
+              <path class="track" [attr.d]="ringPath" pathLength="100" />
+              <path class="bar" [attr.d]="ringPath" pathLength="100" />
+            </svg>
+          }
           {{ cell.day }}
         </button>
       }
@@ -189,6 +197,34 @@ const ymd = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
       background: var(--pearl);
       color: var(--text);
     }
+    /* Formato retangular (agenda da dona): cantos arredondados, anel em SVG
+       e selecionado em Ink com número branco. */
+    .day.square {
+      border-radius: 11px;
+    }
+    .day.square::before {
+      display: none;
+    }
+    .ring {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      fill: none;
+      stroke-width: 1.5;
+      pointer-events: none;
+    }
+    .ring .track {
+      stroke: var(--sand);
+    }
+    .ring .bar {
+      stroke: var(--accent);
+      stroke-dasharray: calc(var(--fill) * 100) 100;
+    }
+    .day.square.selected {
+      background: var(--ink);
+      color: #fff;
+    }
   `,
 })
 export class Calendar {
@@ -200,6 +236,12 @@ export class Calendar {
   readonly today = input<string | null>(null);
   readonly showAvailability = input(false);
   readonly fill = input<Map<string, number> | null>(null);
+  /** Dias em retângulo de cantos arredondados (em vez de círculo). */
+  readonly square = input(false);
+
+  protected ringPath =
+    'M21 0.75H31.25A10 10 0 0 1 41.25 10.75V31.25A10 10 0 0 1 31.25 41.25' +
+    'H10.75A10 10 0 0 1 0.75 31.25V10.75A10 10 0 0 1 10.75 0.75Z';
 
   readonly select = output<string>();
   /** Emite o primeiro e o último dia do mês exibido. */

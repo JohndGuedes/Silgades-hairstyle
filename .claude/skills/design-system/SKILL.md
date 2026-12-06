@@ -86,6 +86,10 @@ Cores de status (`--ok`, `--warn`, `--danger`) são funcionais e ficam fora da r
 - **Botão secundário** `.btn.ghost`: superfície Pearl, borda `--sand`, texto Ink.
 - **Selecionado** (horário, dia, profissional, aba): fundo ou borda Ink, nunca Magenta.
   - Exceção: **dia selecionado no calendário** fica com miolo Pearl preenchido (texto Ink). Dias com horário mostram só um anel: trilho `--sand` que vai ficando Magenta, no sentido horário, conforme as vagas do dia são reservadas.
+  - Na **agenda da dona** (`[square]="true"`), os dias são retângulos de cantos arredondados (o anel segue a borda) e o dia selecionado fica Ink com número branco.
+- **Busca da agenda da dona**: a lupa cresce no lugar até virar a barra, com o fundo embaçado. O botão ">" de buscar é verde (`--ok`), a pedido da dona: é a única exceção de cor fora da paleta.
+- **Novo agendamento da dona** (botão "+" da agenda): painel que sobe de baixo com o fundo embaçado (`app-bottom-sheet` com `blur` e `tall`), em etapas Cliente → Serviço → Horário → Confirmar. Marcador de etapas no topo: feita = Ink com check, atual = Magenta, próximas = borda `--sand`. Rodapé fixo com "Voltar" (`.btn.ghost`) e "Próximo" (`.btn.accent`), que vira "Agendar" na última etapa. Ali os botões e os horários são retângulos de cantos levemente arredondados (12px e 9px), não pílulas.
+- **WhatsApp no card da agenda**: tocar no ícone embaça a tela (o ícone fica nítido, em Ink) e abre opções flutuantes em `--surface` ao lado dele: Lembrete, Confirmação e Enviar mensagem. Sem Magenta.
 - **Foco de input**: sem mudança de borda nem anel (nem Ink, nem Magenta): o campo continua com `--border`.
 - **Blocos de destaque** (banner da home, hero da abertura): fundo Ink com texto Pearl e no máximo um detalhe Magenta.
 - **Placeholders de imagem**: gradiente entre tons de Pearl (`--soft` → `--sand`), ícone em Ink translúcido.

@@ -1,14 +1,16 @@
-import { Component, ElementRef, inject, output, signal } from '@angular/core';
-import { Icon } from './icon';
+import { Component, ElementRef, inject, input, output, signal } from '@angular/core';
+import { Icon, IconName } from './icon';
 
-/** Fração da largura que precisa arrastar para a esquerda para apagar ao soltar. */
+/** Fração da largura que precisa arrastar para disparar ao soltar. */
 const DELETE_AT = 0.4;
-/** Ou um "peteleco" rápido para a esquerda (px/ms). */
+/** Ou um "peteleco" rápido (px/ms). */
 const FLICK_SPEED = 0.6;
 
 /**
  * Item de lista que apaga ao ser arrastado para a esquerda (estilo iOS).
- * Só a esquerda: arrastar para a direita fica livre para fechar o painel lateral.
+ * Com `keep`, é uma ação rápida (ex.: concluir): o item volta para o lugar e só avisa.
+ * Por padrão só a esquerda (a direita fica livre para fechar o painel lateral); com
+ * `direction="right"` o arraste é para a direita.
  * Com o item focado, Delete/Backspace também apaga.
  */
 @Component({
@@ -16,14 +18,16 @@ const FLICK_SPEED = 0.6;
   imports: [Icon],
   host: {
     '[class.gone]': 'gone()',
-    '(keydown.delete)': 'remove()',
-    '(keydown.backspace)': 'remove()',
+    '[class.ok]': "tone() === 'ok'",
+    '[class.right]': "direction() === 'right'",
+    '(keydown.delete)': '!keep() && remove()',
+    '(keydown.backspace)': '!keep() && remove()',
   },
   template: `
     <div class="collapse" (transitionend)="onCollapsed($event)">
       <div class="clip">
         <div class="behind" [style.opacity]="revealed()" [style.width]="out() ? null : behindWidth()" aria-hidden="true">
-          <app-icon name="trash" />
+          <app-icon [name]="icon()" />
         </div>
         <div class="front" [class.dragging]="dragging()" [class.out]="out()"
           [style.transform]="out() ? null : 'translateX(' + dx() + 'px)'"
@@ -70,6 +74,22 @@ const FLICK_SPEED = 0.6;
       background: var(--ink);
       color: var(--on-ink);
     }
+    /* Ação positiva (concluir): faixa verde de status. */
+    :host(.ok) .behind {
+      background: var(--ok);
+      color: #fff;
+    }
+    /* Arraste para a direita: a faixa fica presa à esquerda. */
+    :host(.right) .behind {
+      right: auto;
+      left: 0;
+      justify-content: flex-start;
+      padding-right: 0;
+      padding-left: 1.4rem;
+    }
+    :host(.right) .front.out {
+      transform: translateX(110%);
+    }
     .behind app-icon {
       width: 20px;
       height: 20px;
@@ -96,13 +116,25 @@ const FLICK_SPEED = 0.6;
 })
 export class SwipeDelete {
   readonly removed = output<void>();
+  /** Ícone da faixa que aparece atrás. */
+  readonly icon = input<IconName>('trash');
+  /** Cor da faixa: Ink (apagar) ou verde de status (ação positiva). */
+  readonly tone = input<'ink' | 'ok'>('ink');
+  /** Não some da lista: passa do ponto, volta para o lugar e emite `removed`. */
+  readonly keep = input(false);
+  /** Para que lado arrasta. */
+  readonly direction = input<'left' | 'right'>('left');
+  /** -1 para a esquerda, 1 para a direita. */
+  private get sign() {
+    return this.direction() === 'right' ? 1 : -1;
+  }
 
   protected dx = signal(0);
   protected dragging = signal(false);
   protected out = signal(false);
   protected gone = signal(false);
   /** Largura da faixa da lixeira: o espaço liberado + um pouco por baixo do canto arredondado. */
-  protected behindWidth = () => `${Math.max(0, -this.dx()) + 28}px`;
+  protected behindWidth = () => `${Math.max(0, this.sign * this.dx()) + 28}px`;
   /** Opacidade do fundo com a lixeira (aparece conforme arrasta). */
   protected revealed = signal(0);
 
@@ -134,7 +166,7 @@ export class SwipeDelete {
     const dy = e.clientY - this.startY;
     if (!this.axis) {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      this.axis = dx < 0 && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      this.axis = this.sign * dx > 0 && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       if (this.axis === 'x') {
         this.moved = true;
         this.dragging.set(true);
@@ -142,17 +174,18 @@ export class SwipeDelete {
       }
     }
     if (this.axis === 'x') {
-      const x = Math.min(0, dx);
-      this.dx.set(x);
-      this.revealed.set(Math.min(1, -x / (this.width * DELETE_AT)));
+      const dist = Math.max(0, this.sign * dx);
+      this.dx.set(this.sign * dist);
+      this.revealed.set(Math.min(1, dist / (this.width * DELETE_AT)));
     }
   }
 
   protected up(e: PointerEvent) {
     if (this.axis === 'x') {
       this.dragging.set(false);
-      const speed = -this.dx() / Math.max(1, e.timeStamp - this.startT);
-      if (-this.dx() > this.width * DELETE_AT || (speed > FLICK_SPEED && this.dx() < -40)) this.remove();
+      const dist = this.sign * this.dx();
+      const speed = dist / Math.max(1, e.timeStamp - this.startT);
+      if (dist > this.width * DELETE_AT || (speed > FLICK_SPEED && dist > 40)) this.remove();
       else this.reset();
     }
     this.axis = null;
@@ -175,6 +208,11 @@ export class SwipeDelete {
 
   protected remove() {
     if (this.out()) return;
+    if (this.keep()) {
+      this.reset();
+      this.removed.emit();
+      return;
+    }
     this.revealed.set(1);
     this.out.set(true);
     // Sem animação não há transitionend: apaga na hora.
