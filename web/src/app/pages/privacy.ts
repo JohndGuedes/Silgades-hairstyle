@@ -73,7 +73,7 @@ export const LEGAL_STYLES = `
 
       <img class="mark" src="logo/logo.webp" alt="" width="64" height="64" />
       <h1>Política de privacidade</h1>
-      <p class="muted">{{ name() }} · atualizada em 7 de dezembro de 2026</p>
+      <p class="muted">{{ name() }} · atualizada em 8 de dezembro de 2026</p>
 
       <p>
         Este app serve para você agendar horários no salão {{ name() }}. Aqui explicamos, de forma simples,
@@ -114,19 +114,27 @@ export const LEGAL_STYLES = `
         <li>Falar com você sobre os seus agendamentos, por WhatsApp ou e-mail.</li>
         <li>Enviar o código de recuperação de senha, quando você pedir.</li>
       </ul>
-      <p>Não usamos seus dados para propaganda e não os vendemos nem compartilhamos com outras empresas.</p>
+      <p>Não usamos seus dados para propaganda e não os vendemos. As empresas que ajudam o app a funcionar estão explicadas abaixo.</p>
 
       <h2>Onde ficam</h2>
       <p>
         Os dados ficam em um servidor do próprio salão. O acesso pela internet passa pela Cloudflare, que
-        protege a conexão (https) e não usa seus dados para outros fins. Só o salão tem acesso às
+        protege a conexão (https) e também conta as visitas (veja abaixo). Só o salão tem acesso às
         informações dos agendamentos.
       </p>
 
       <h2>Dados no seu aparelho</h2>
       <p>
         O app guarda no seu navegador apenas o necessário para manter você conectada e lembrar a forma de
-        login usada por último. Não usamos cookies de propaganda nem ferramentas de rastreamento.
+        login usada por último. Não usamos cookies de propaganda.
+      </p>
+
+      <h2>Contagem de visitas</h2>
+      <p>
+        Para saber quantas visitas o site recebe e se ele está abrindo rápido, usamos o Web Analytics da
+        Cloudflare. Ele registra a página visitada, o site de onde a visita veio, o país, o tipo de aparelho e de
+        navegador e o tempo de carregamento. Não usa cookies, não guarda nada no seu aparelho e não serve para
+        propaganda. Não enviamos a ele seu nome, e-mail, telefone nem o conteúdo dos seus agendamentos.
       </p>
 
       <h2>Registros de segurança</h2>
