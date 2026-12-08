@@ -2,9 +2,8 @@
 # sobe a API de produção ao entrar no Windows, em segundo plano e sem janela.
 # Rodar uma vez, depois da primeira publicação:
 #   powershell -ExecutionPolicy Bypass -File api\scripts\install-service.ps1
-param([string]$Prod = (Join-Path $env:USERPROFILE 'salao-producao'))
+param([string]$Prod = (Join-Path $env:USERPROFILE 'salao-producao'), [string]$Task = 'Salao API')
 
-$name = 'Salao API'
 $script = Join-Path $Prod 'run-api.ps1'
 if (-not (Test-Path $script)) { Write-Output "Não achei $script. Publique antes (npm run publicar)."; exit 1 }
 
@@ -16,6 +15,6 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
   -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
   -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 
-Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings `
+Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings `
   -Description 'API do app do salão (silguedes), na pasta de produção. Ver run-api.ps1.' -Force -ErrorAction Stop | Out-Null
-Write-Output "Tarefa '$name' criada: $script"
+Write-Output "Tarefa '$Task' criada: $script"

@@ -7,6 +7,7 @@
 param(
   [string]$Prod = (Join-Path $env:USERPROFILE 'salao-producao'),
   [string]$Branch = 'evolucao-app',
+  [string]$Task = 'Salao API',
   [switch]$Voltar,
   [switch]$SoPreparar
 )
@@ -16,7 +17,6 @@ $current = Join-Path $Prod 'atual.txt'
 $previous = Join-Path $Prod 'anterior.txt'
 $versions = Join-Path $Prod 'versoes'
 $envFile = Join-Path $Prod '.env.prod'
-$task = 'Salao API'
 
 function Fail([string]$msg) { Write-Host "ERRO: $msg" -ForegroundColor Red; exit 1 }
 function Read-Version([string]$file) { if (Test-Path $file) { (Get-Content $file -TotalCount 1).Trim() } else { '' } }
