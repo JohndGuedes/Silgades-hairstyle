@@ -68,7 +68,7 @@ túnel nesta máquina.
 ### 2. Frontend no Cloudflare (Workers, só arquivos estáticos)
 
 1. `web/src/environments/environment.ts` já aponta `apiUrl` para `https://api.silguedes.com.br`.
-2. `CORS_ORIGINS` no `api/.env.prod` precisa ter `https://silguedes.com.br` e `https://www.silguedes.com.br`.
+2. `CORS_ORIGINS` no `.env.prod` precisa ter `https://silguedes.com.br` e `https://www.silguedes.com.br`.
 3. No Cloudflare: Workers & Pages → Create → importar este repositório do GitHub:
    - Build command: `npm run build` · Deploy command: `npx wrangler deploy`
    - Advanced settings → Path (root directory): `web`
@@ -82,24 +82,40 @@ vem de `web/.node-version`.
 
 1. No Google Cloud Console → APIs e serviços → Credenciais → *ID do cliente OAuth* do tipo **Aplicativo Web**.
 2. Em *Origens JavaScript autorizadas*, adicione `http://localhost:4300`, `https://silguedes.com.br` e `https://www.silguedes.com.br`.
-3. Coloque o Client ID em `GOOGLE_CLIENT_ID` no `api/.env.prod` e reinicie a API. O botão aparece sozinho nas telas de login e cadastro.
+3. Coloque o Client ID em `GOOGLE_CLIENT_ID` no `.env.prod` e rode `npm run publicar`. O botão aparece sozinho nas telas de login e cadastro.
 
 ## Em produção
 
-### API rodando sozinha (sem VS Code)
+### API em pasta própria
 
-A tarefa **`Salao API`** do Agendador de Tarefas do Windows sobe a API ao entrar no Windows, em segundo
-plano e sem janela (`api/scripts/run-api.ps1`). A cada início ela compila (`npm run build`), aplica as
-migrações do banco e roda o `dist/`; se a API cair, sobe de novo em 5 s. Log em `api/logs/api.log`.
+A produção não roda desta pasta. Ela fica em `C:\Users\<você>\salao-producao`, com uma subpasta por versão
+publicada, e só muda com `npm run publicar`. Mexer no código aqui (ou reiniciar o PC) não afeta o site.
+
+```
+salao-producao/
+  .env.prod       chaves e banco de produção
+  atual.txt       versão no ar (anterior.txt: a de antes)
+  versoes/        código compilado de cada versão
+  logs/api.log    log da API (publicar.log: última publicação)
+  backups/        cópia do banco antes de cada publicação (10 últimas)
+```
+
+A tarefa **`Salao API`** do Agendador de Tarefas do Windows sobe a API ao entrar no Windows, em segundo plano e
+sem janela, aplicando antes as migrações do banco. Se a API cair, sobe de novo em 5 s.
 
 ```powershell
-# instalar (uma vez)
-powershell -ExecutionPolicy Bypass -File api\scripts\install-service.ps1
-# publicar mudanças da API: reiniciar a tarefa (ela recompila)
-Stop-ScheduledTask 'Salao API'; Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-  Where-Object CommandLine -match 'dist\\server.js' | ForEach-Object { Stop-Process -Id $_.ProcessId }
-Start-ScheduledTask 'Salao API'
+# publicar (em api/): primeiro envie para o GitHub; o site é publicado pela Cloudflare no push
+git push origin evolucao-app
+npm run publicar
+# deu problema: volta para a versão anterior da API (o banco não volta)
+npm run publicar -- -Voltar
 ```
+
+A versão nova é montada com a antiga no ar; se não responder, a anterior volta sozinha.
+
+Instalar em outro PC: crie a pasta com o `.env.prod`, rode `npm run publicar -- -SoPreparar`, depois
+`powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1` e por fim `npm run publicar`.
+Mudou o `.env.prod`? Rode `npm run publicar` de novo para reiniciar a API.
 
 ### Ambiente local (validar antes de publicar)
 
@@ -108,7 +124,7 @@ Banco `salao_teste` separado da agenda real, sem envio de e-mails. Rode `npm run
 
 | | Local | Produção |
 |---|---|---|
-| Arquivo | `api/.env.local` | `api/.env.prod` |
+| Arquivo | `api/.env.local` | `salao-producao/.env.prod` |
 | Banco | `salao_teste` | `salao` |
 | API | porta 3334 (`npm run dev`) | porta 3333 (tarefa `Salao API`) |
 | Tela | `http://localhost:4300` | `https://silguedes.com.br` |
@@ -122,9 +138,8 @@ Com a conta admin, o Perfil tem "Ver o app como" (admin, dona ou cliente), só n
 e o valor pedido, para testar o envio do Pix.
 
 A API se recusa a iniciar se o local apontar para o banco real (ou o contrário). `npm run migrate` mexe só no
-banco local; no real, a tarefa migra sozinha ao iniciar (ou `npm run migrate:prod`).
+banco local; no real, a tarefa migra sozinha ao iniciar.
 
 - A API precisa estar rodando (e o túnel conectado) para o app funcionar. Se o PC desligar, o app fica fora do ar.
 - Faça backup do banco: `docker exec salao-db pg_dump -U salao salao > backup.sql`
 - Troque a senha do Postgres em `docker-compose.yml` e `DATABASE_URL`.
-- Para rodar a API sem `tsx`: `npm run build && npm start` (ou use `pm2`).

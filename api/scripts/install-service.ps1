@@ -1,9 +1,12 @@
 ﻿# Cria (ou recria) a tarefa "Salao API" no Agendador de Tarefas do Windows:
-# sobe a API ao entrar no Windows, em segundo plano e sem janela, sem precisar do VS Code.
-# Rodar uma vez:  powershell -ExecutionPolicy Bypass -File api\scripts\install-service.ps1
+# sobe a API de produção ao entrar no Windows, em segundo plano e sem janela.
+# Rodar uma vez, depois da primeira publicação:
+#   powershell -ExecutionPolicy Bypass -File api\scripts\install-service.ps1
+param([string]$Prod = (Join-Path $env:USERPROFILE 'salao-producao'))
 
 $name = 'Salao API'
-$script = Join-Path $PSScriptRoot 'run-api.ps1'
+$script = Join-Path $Prod 'run-api.ps1'
+if (-not (Test-Path $script)) { Write-Output "Não achei $script. Publique antes (npm run publicar)."; exit 1 }
 
 # conhost --headless: roda o PowerShell sem abrir janela.
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' `
@@ -14,5 +17,5 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
   -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings `
-  -Description 'API do app do salão (silguedes). Ver api\scripts\run-api.ps1.' -Force | Out-Null
-Write-Output "Tarefa '$name' criada."
+  -Description 'API do app do salão (silguedes), na pasta de produção. Ver run-api.ps1.' -Force -ErrorAction Stop | Out-Null
+Write-Output "Tarefa '$name' criada: $script"

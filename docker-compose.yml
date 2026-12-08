@@ -1,3 +1,6 @@
+# Nome fixo: o volume com os dados do salão depende dele, não do nome da pasta.
+name: silguedes-agendaento
+
 services:
   db:
     image: postgres:17-alpine

@@ -7,10 +7,9 @@
     "popular": "node scripts/popular.mjs",
     "comprovantes": "node scripts/comprovantes.mjs",
     "build": "tsc -p tsconfig.json",
-    "start": "node --env-file=.env.prod dist/server.js",
+    "publicar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publicar.ps1",
     "migrate": "tsx --env-file=.env.local src/migrate.ts",
     "seed": "tsx --env-file=.env.local src/seed.ts",
-    "migrate:prod": "tsx --env-file=.env.prod src/migrate.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
