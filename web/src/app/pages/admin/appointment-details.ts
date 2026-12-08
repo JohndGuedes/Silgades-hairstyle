@@ -14,6 +14,7 @@ import {
 import { Appointment, Slot } from '../../core/models';
 import { Toast } from '../../core/toast';
 import { Icon } from '../../ui/icon';
+import { Receipt } from '../../ui/receipt';
 import { Thumb } from '../../ui/thumb';
 
 type Mode = 'view' | 'reschedule' | 'cancel';
@@ -25,7 +26,7 @@ type Mode = 'view' | 'reschedule' | 'cancel';
  */
 @Component({
   selector: 'app-appointment-details',
-  imports: [Icon, Thumb],
+  imports: [Icon, Receipt, Thumb],
   template: `
     @let a = appt();
     <div class="sheet-head">
@@ -80,6 +81,9 @@ type Mode = 'view' | 'reschedule' | 'cancel';
             Cancelar o horário de <strong>{{ a.client.name }}</strong>,
             <span class="nowrap">{{ when(a) }}</span>?
           </p>
+          @if (a.paidAt || a.pixClaimedAt) {
+            <p class="small"><strong>Atenção:</strong> {{ payText(a) }}. Combine a devolução com a cliente.</p>
+          }
           @if (wa(a.client.phone)) {
             <p class="muted small">Dica: avise a cliente pelo WhatsApp.</p>
           }
@@ -106,8 +110,17 @@ type Mode = 'view' | 'reschedule' | 'cancel';
           </div>
           <div class="info-row">
             <span class="info-icon"><app-icon name="heart" /></span>
-            <span>{{ money(a.priceCents) }}<br /><span class="muted small">Pagamento no salão</span></span>
+            <span>{{ money(a.priceCents) }}<br /><span class="muted small">{{ payText(a) }}</span></span>
           </div>
+          @if (a.receipt; as r) {
+            <div class="receipt" [class.bad]="r.verdict === 'alert' && !a.paidAt">
+              <strong>{{ verdictText[r.verdict] }}</strong>
+              <app-receipt [appt]="a" />
+              @if (!a.paidAt) {
+                <p class="muted small">A conferência só lê o que está escrito. Veja no banco se o dinheiro caiu antes de confirmar.</p>
+              }
+            </div>
+          }
           @if (a.notes) {
             <div class="info-row">
               <span class="info-icon"><app-icon name="chat" /></span>
@@ -133,6 +146,13 @@ type Mode = 'view' | 'reschedule' | 'cancel';
             </a>
           } @else if (a.client.phone) {
             <a class="btn ghost block" [href]="'tel:' + a.client.phone"><app-icon name="phone" /> Ligar</a>
+          }
+          @if (a.paidAt) {
+            <button type="button" class="btn ghost block" [disabled]="busy()" (click)="setPaid(false)">Desfazer pagamento</button>
+          } @else if (a.status !== 'cancelled' || a.pixClaimedAt) {
+            <button type="button" class="btn ghost block" [disabled]="busy()" (click)="setPaid(true)">
+              <app-icon name="check" /> Confirmar pagamento recebido
+            </button>
           }
           @if (a.status === 'booked') {
             <button type="button" class="btn block big" (click)="startReschedule()">
@@ -210,6 +230,20 @@ type Mode = 'view' | 'reschedule' | 'cancel';
       text-transform: uppercase;
     }
     .meta {
+      margin: 0;
+    }
+    .receipt {
+      display: grid;
+      gap: 0.6rem;
+      padding: 0.8rem;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+    .receipt.bad {
+      border-color: var(--danger);
+    }
+    .receipt p {
       margin: 0;
     }
     .sheet-actions {
@@ -309,6 +343,11 @@ export class AppointmentDetails {
   readonly changed = output<Appointment>();
 
   protected label = STATUS_LABEL;
+  protected verdictText = {
+    ok: 'Comprovante: os dados conferem',
+    review: 'Comprovante: confira você mesma',
+    alert: 'Comprovante: algo não bate',
+  };
   protected long = longDate;
   protected money = formatMoney;
   protected duration = formatDuration;
@@ -343,6 +382,25 @@ export class AppointmentDetails {
 
   protected stamp(iso: string) {
     return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  protected payText(a: Appointment) {
+    if (a.paidAt) return `Pago (confirmado em ${this.stamp(a.paidAt)})`;
+    if (a.pixClaimedAt) return `Enviou o comprovante do Pix em ${this.stamp(a.pixClaimedAt)}`;
+    return a.payMethod === 'pix' ? 'Escolheu Pix, ainda não enviou o comprovante' : 'Pagamento no salão';
+  }
+
+  protected async setPaid(paid: boolean) {
+    this.busy.set(true);
+    try {
+      const updated = await this.api.setPaid(this.appt().id, paid);
+      this.toast.ok(paid ? 'Pagamento confirmado' : 'Pagamento desfeito');
+      this.changed.emit(updated);
+    } catch (e) {
+      this.toast.error(errorMessage(e));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected isCurrent(s: Slot) {

@@ -85,6 +85,31 @@ import { WA_DEFAULTS, WA_FIELDS, WaKind, waTemplate } from '../../core/whatsapp'
             </p>
           </div>
 
+          <h2 class="group">Pagamento por Pix</h2>
+          <div class="card stack">
+            <label class="field">
+              <span>Chave Pix</span>
+              <input name="pixKey" maxlength="100" autocapitalize="off" autocomplete="off" spellcheck="false"
+                placeholder="Aleatória, e-mail, CPF/CNPJ ou +55 celular" [(ngModel)]="s.pixKey" />
+              <span class="muted small hint">Vazio: as clientes só veem a opção de pagar no salão.</span>
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span>Nome de quem recebe</span>
+                <input name="pixName" maxlength="25" [(ngModel)]="s.pixName" />
+              </label>
+              <label class="field">
+                <span>Cidade</span>
+                <input name="pixCity" maxlength="15" [(ngModel)]="s.pixCity" />
+              </label>
+            </div>
+            <p class="muted small" style="margin: 0">
+              Use o nome do titular da conta, como aparece no comprovante: o app compara os dois. A cliente anexa o
+              comprovante e o app confere valor, nome e data, mas não é avisado pelo banco. Veja se o dinheiro caiu e
+              confirme na ficha do agendamento.
+            </p>
+          </div>
+
           <h2 class="group">Avisos por e-mail</h2>
           <div class="card stack">
             <label class="toggle">
@@ -325,7 +350,7 @@ export class SettingsPage {
   protected short = shortDate;
 
   constructor() {
-    this.api.settings().then(
+    this.api.adminSettings().then(
       (s) => {
         this.waPhone = formatPhone(s.whatsapp);
         this.waText = { confirm: waTemplate('confirm', s), reminder: waTemplate('reminder', s) };

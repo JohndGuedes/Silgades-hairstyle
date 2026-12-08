@@ -25,7 +25,7 @@ const FLICK_SPEED = 0.6;
   },
   template: `
     <div class="collapse" (transitionend)="onCollapsed($event)">
-      <div class="clip">
+      <div class="clip" [class.active]="dragging() || out() || gone() || revealed() > 0">
         <div class="behind" [style.opacity]="revealed()" [style.width]="out() ? null : behindWidth()" aria-hidden="true">
           <app-icon [name]="icon()" />
         </div>
@@ -54,9 +54,12 @@ const FLICK_SPEED = 0.6;
     .clip {
       position: relative;
       min-height: 0;
-      overflow: hidden;
       /* O espaço entre itens fica aqui dentro para também encolher ao apagar. */
       padding-bottom: 0.5rem;
+    }
+    /* Só recorta durante o arraste: parado, a sombra do item aparece inteira. */
+    .clip.active {
+      overflow: hidden;
     }
     .behind {
       position: absolute;

@@ -92,7 +92,7 @@ function detailsTable(a: ApptInfo, address: string | null) {
     ${row('Quando', esc(whenText(a.startsAt)))}
     ${row('Serviço', `${esc(a.service)} (${a.durationMin} min)`)}
     ${row('Com', esc(a.professional))}
-    ${a.priceCents ? row('Valor', `${money(a.priceCents)} <span style="color:${MUTED};font-weight:400">(pago no salão)</span>`) : ''}
+    ${a.priceCents ? row('Valor', `${money(a.priceCents)}`) : ''}
     ${address ? row('Onde', esc(address)) : ''}
   </table>`;
 }

@@ -17,6 +17,7 @@ import {
   WorkingHour,
   Closure,
   OpeningHours,
+  PixCharge,
   AuditEntry,
   LogKind,
   Role,
@@ -107,9 +108,26 @@ export class Api {
     this.get<DayLoad[]>('/availability/days', { professionalId, serviceId, from, to, exclude });
 
   // Cliente
-  book = (data: { professionalId: string; serviceId: string; startsAt: string; notes?: string }) =>
+  book = (data: {
+    professionalId: string;
+    serviceId: string;
+    startsAt: string;
+    notes?: string;
+  }) =>
     this.post<Appointment>('/appointments', data);
   myAppointments = () => this.get<Appointment[]>('/appointments/mine');
+  pixCharge = (id: string) => this.get<PixCharge>(`/appointments/${id}/pix`);
+  setPayment = (id: string, method: 'pix' | 'salon') =>
+    this.post<Appointment>(`/appointments/${id}/payment`, { method });
+  /** Envia o comprovante (imagem ou PDF); volta já com a conferência automática. */
+  sendReceipt = (id: string, file: File) =>
+    firstValueFrom(
+      this.http.post<Appointment>(`${this.base}/appointments/${id}/receipt`, file, {
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      }),
+    );
+  receiptFile = (id: string) =>
+    firstValueFrom(this.http.get(`${this.base}/appointments/${id}/receipt`, { responseType: 'blob' }));
   cancel = (id: string) => this.post<Appointment>(`/appointments/${id}/cancel`);
   reschedule = (id: string, startsAt: string) =>
     this.post<Appointment>(`/appointments/${id}/reschedule`, { startsAt });
@@ -155,6 +173,9 @@ export class Api {
   markWhatsapp = (id: string, kind: 'confirm' | 'reminder') =>
     this.post<Appointment>(`/admin/appointments/${id}/whatsapp`, { kind });
 
+  setPaid = (id: string, paid: boolean) => this.post<Appointment>(`/admin/appointments/${id}/paid`, { paid });
+
+  adminSettings = () => this.get<Settings>('/admin/settings');
   saveSettings = (s: Omit<Settings, 'timezone'>) => this.put<Settings>('/admin/settings', s);
   users = (q?: string) => this.get<User[]>('/admin/users', { q });
   createClient = (data: { name: string; phone?: string; email?: string }) => this.post<User>('/admin/clients', data);

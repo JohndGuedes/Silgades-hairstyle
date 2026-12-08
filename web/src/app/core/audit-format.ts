@@ -62,6 +62,14 @@ export function actionText(e: AuditEntry): string {
       return `Mudou o cargo: ${d['from']} → ${d['to']}`;
     case 'user_merge':
       return `Juntou a conta "${d['merged']}" (${d['appointments'] ?? 0} agend.)`;
+    case 'payment_claim':
+      return 'Avisou que pagou por Pix';
+    case 'payment_receipt':
+      return `Enviou o comprovante do Pix (${d['verdict'] === 'ok' ? 'dados conferem' : d['verdict'] === 'alert' ? 'algo não bate' : 'leitura incompleta'})`;
+    case 'payment_confirm':
+      return 'Confirmou o pagamento';
+    case 'payment_undo':
+      return 'Desfez a confirmação do pagamento';
     case 'whatsapp_confirm':
       return 'Enviou a confirmação pelo WhatsApp';
     case 'whatsapp_reminder':

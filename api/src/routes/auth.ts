@@ -305,7 +305,10 @@ authRouter.get('/me/export', requireAuth, async (req, res) => {
   const appointments = await query(
     `SELECT to_char(a.starts_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS "dateTime", a.status,
             s.name AS service, p.name AS professional, a.price_cents / 100.0 AS price, a.notes,
-            a.created_at AS "createdAt"
+            a.created_at AS "createdAt", a.pay_method AS "payMethod", a.pix_claimed_at AS "pixClaimedAt", a.paid_at AS "paidAt",
+            (SELECT json_build_object('uploadedAt', r.uploaded_at, 'transactionId', r.e2e_id, 'verdict', r.verdict, 'checks', r.checks,
+                                      'mime', r.mime, 'fileBase64', translate(encode(r.file, 'base64'), E'\n', ''))
+               FROM payment_receipts r WHERE r.appointment_id = a.id) AS "receipt"
        FROM appointments a JOIN services s ON s.id = a.service_id JOIN professionals p ON p.id = a.professional_id
       WHERE a.client_id = $1 ORDER BY a.starts_at DESC`,
     [req.user!.id, config.timezone],

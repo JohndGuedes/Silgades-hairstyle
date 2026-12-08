@@ -179,6 +179,11 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
           @if (a.status !== 'booked') {
             <span class="chip" [class]="a.status">{{ statusLabel(a.status) }}</span>
           }
+          @if (a.paidAt) {
+            <span class="chip completed">Pago</span>
+          } @else if (a.pixClaimedAt) {
+            <span class="chip no_show" [class.bad]="a.receipt?.verdict === 'alert'">{{ a.receipt?.verdict === 'alert' ? 'Pix com alerta' : 'Conferir Pix' }}</span>
+          }
           @if (wa(a.client.phone)) {
             <!-- WhatsApp: abre o menu flutuante (lembrete, confirmação, mensagem). -->
             <button #waBtn type="button" class="contact" [attr.aria-label]="'WhatsApp de ' + a.client.name"
@@ -200,6 +205,10 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
     </ng-template>
   `,
   styles: `
+    .chip.bad {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
     .datecard {
       padding: 0.6rem;
     }
@@ -488,6 +497,9 @@ const CAL_OPEN_KEY = 'salao.agenda.calendar';
       width: 28px;
       height: 28px;
       margin: -0.3rem 0 -0.3rem auto;
+    }
+    .appt-foot .chip + .chip {
+      margin-left: 0;
     }
     .appt-foot .chip + .contact {
       margin-left: 0.4rem;

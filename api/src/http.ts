@@ -19,6 +19,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(400).json({ error: custom ?? 'Dados inválidos', issues: err.issues });
     return;
   }
+  if (err?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'Arquivo grande demais (máximo 10 MB).' });
+    return;
+  }
   // Violações de restrições do Postgres
   if (err?.code === '23P01') {
     res.status(409).json({ error: 'Este horário acabou de ser reservado. Escolha outro.' });

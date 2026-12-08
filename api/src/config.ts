@@ -4,6 +4,15 @@ function required(name: string): string {
   return value;
 }
 
+/*
+ * Trava entre ambientes: o local nunca abre o banco real, e a produção nunca abre o de teste.
+ * APP_ENV vem de .env.local ou .env.prod.
+ */
+const appEnv = process.env.APP_ENV ?? '';
+const dbName = new URL(required('DATABASE_URL')).pathname.slice(1);
+if (appEnv === 'local' && dbName !== 'salao_teste') throw new Error(`Ambiente local apontando para o banco "${dbName}"`);
+if (appEnv === 'prod' && dbName === 'salao_teste') throw new Error('Produção apontando para o banco de teste');
+
 export const config = {
   port: Number(process.env.PORT ?? 3333),
   databaseUrl: required('DATABASE_URL'),

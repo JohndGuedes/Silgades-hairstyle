@@ -251,6 +251,29 @@ export interface Appointment {
   /** Quando a dona enviou a confirmação / o lembrete pelo WhatsApp. */
   waConfirmAt?: string | null;
   waReminderAt?: string | null;
+  /** Forma escolhida pela cliente (null = não escolheu). */
+  payMethod?: 'pix' | 'salon' | null;
+  /** Quando a cliente enviou o comprovante do Pix (falta o salão conferir). */
+  pixClaimedAt?: string | null;
+  /** O salão confirmou o recebimento. */
+  paidAt?: string | null;
+  receipt?: PaymentReceipt | null;
+}
+
+/** Comprovante do Pix e a conferência automática (não prova que o dinheiro caiu). */
+export interface PaymentReceipt {
+  /** ok = tudo confere; alert = algo não bate; review = não deu para ler tudo. */
+  verdict: 'ok' | 'alert' | 'review';
+  checks: { key: string; state: 'ok' | 'fail' | 'unknown'; text: string }[];
+  mime: string;
+  uploadedAt: string;
+}
+
+/** Cobrança Pix de um agendamento: copia e cola e a imagem do QR code. */
+export interface PixCharge {
+  code: string;
+  qr: string;
+  amountCents: number;
 }
 
 export interface Settings {
@@ -270,6 +293,12 @@ export interface Settings {
   /** Modelos das mensagens de WhatsApp (null = padrão do app). */
   waConfirmTemplate: string | null;
   waReminderTemplate: string | null;
+  /** O salão recebe por Pix no app. */
+  pixEnabled?: boolean;
+  /** Dados do Pix: só vêm para a equipe (Ajustes). */
+  pixKey?: string | null;
+  pixName?: string | null;
+  pixCity?: string | null;
   timezone: string;
   /** Responsável pelos dados (LGPD), vindo do servidor. */
   privacy?: { controller: string | null; email: string | null };

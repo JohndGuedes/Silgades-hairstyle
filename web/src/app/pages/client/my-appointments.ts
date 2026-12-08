@@ -7,6 +7,7 @@ import { Appointment } from '../../core/models';
 import { Toast } from '../../core/toast';
 import { BottomSheet } from '../../ui/bottom-sheet';
 import { Icon } from '../../ui/icon';
+import { Payment } from '../../ui/payment';
 import { Thumb } from '../../ui/thumb';
 
 /** Quanto o card anda para a esquerda quando fica aberto mostrando "Cancelar". */
@@ -19,7 +20,7 @@ const FULL_SWIPE = 0.55;
 import { AddToCalendar } from '../../ui/add-to-calendar';
 @Component({
   selector: 'app-my-appointments',
-  imports: [AddToCalendar, RouterLink, Icon, Thumb, BottomSheet],
+  imports: [AddToCalendar, RouterLink, Icon, Payment, Thumb, BottomSheet],
   template: `
     <div class="page">
       <div class="page-head"><h1>Meus agendamentos</h1></div>
@@ -111,7 +112,7 @@ import { AddToCalendar } from '../../ui/add-to-calendar';
           </div>
           <div class="info-row">
             <span class="info-icon"><app-icon name="heart" /></span>
-            <span>{{ money(a.priceCents) }}<br /><span class="muted small">Pagamento no salão</span></span>
+            <span>{{ money(a.priceCents) }}<br /><span class="muted small">Valor do serviço</span></span>
           </div>
           <div class="info-row">
             <span class="info-icon"><app-icon name="pin" /></span>
@@ -125,6 +126,9 @@ import { AddToCalendar } from '../../ui/add-to-calendar';
           }
         </div>
 
+        @if (a.status === 'booked' || a.status === 'completed') {
+          <app-payment class="cal" [appt]="a" (changed)="onPayment($event)" />
+        }
         @if (isUpcoming(a)) {
           <app-add-to-calendar class="cal" [appt]="a" />
           <p class="muted small rule">
@@ -499,13 +503,19 @@ export class MyAppointments {
     return a.status === 'booked' && Date.parse(a.endsAt) > Date.now();
   }
 
+  protected onPayment(u: Appointment) {
+    this.items.update((list) => list!.map((x) => (x.id === u.id ? u : x)));
+    this.selected.set(u);
+  }
+
   protected reschedule(a: Appointment) {
     this.selected.set(null);
     this.router.navigate(['/agendar', a.service.id, a.professional.id], { queryParams: { remarcar: a.id } });
   }
 
   protected async cancel(a: Appointment) {
-    if (!confirm(`Cancelar ${a.service.name} — ${cardDate(a.date, a.time)}?`)) return;
+    const refund = a.paidAt || a.pixClaimedAt ? '\n\nVocê já pagou por este horário: fale com o salão para combinar a devolução.' : '';
+    if (!confirm(`Cancelar ${a.service.name} — ${cardDate(a.date, a.time)}?${refund}`)) return;
     this.busy.set(a.id);
     try {
       const updated = await this.api.cancel(a.id);

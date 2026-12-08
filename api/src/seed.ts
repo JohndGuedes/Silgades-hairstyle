@@ -4,7 +4,7 @@ import { pool, one, query } from './db.js';
 const email = process.env.ADMIN_EMAIL;
 const password = process.env.ADMIN_PASSWORD;
 const name = process.env.ADMIN_NAME || 'Administrador';
-if (!email || !password) throw new Error('Defina ADMIN_EMAIL e ADMIN_PASSWORD no .env');
+if (!email || !password) throw new Error('Defina ADMIN_EMAIL e ADMIN_PASSWORD no arquivo .env');
 
 const hash = await bcrypt.hash(password, 10);
 await query(

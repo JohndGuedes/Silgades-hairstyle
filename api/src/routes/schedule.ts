@@ -1,4 +1,7 @@
-import { Router } from 'express';
+import { createHash } from 'node:crypto';
+import express, { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import QRCode from 'qrcode';
 import { z } from 'zod';
 import { one, query, transaction } from '../db.js';
 import { config } from '../config.js';
@@ -8,6 +11,8 @@ import { findDayLoad, findSlots, localDate } from '../availability.js';
 import { audit, apptLabel } from '../audit.js';
 import { emailClient, emailStaff, fire } from '../emails.js';
 import { calendarKey } from '../calendar.js';
+import { normalizePixKey, pixCode } from '../pix.js';
+import { analyze, findE2e, readReceipt } from '../receipt.js';
 import { clientNameSchema, emailSchema, optionalPhoneSchema } from '../validation.js';
 
 export const scheduleRouter = Router();
@@ -21,6 +26,9 @@ const APPT_SELECT = `
          a.starts_at AS "startsAt", a.ends_at AS "endsAt",
          a.created_at AS "createdAt", a.updated_at AS "updatedAt", a.rescheduled_at AS "rescheduledAt",
          a.wa_confirm_at AS "waConfirmAt", a.wa_reminder_at AS "waReminderAt",
+         a.pay_method AS "payMethod", a.pix_claimed_at AS "pixClaimedAt", a.paid_at AS "paidAt",
+         (SELECT json_build_object('verdict', r.verdict, 'checks', r.checks, 'mime', r.mime, 'uploadedAt', r.uploaded_at)
+            FROM payment_receipts r WHERE r.appointment_id = a.id) AS receipt,
          to_char(a.starts_at AT TIME ZONE $TZ, 'YYYY-MM-DD') AS date,
          to_char(a.starts_at AT TIME ZONE $TZ, 'HH24:MI') AS time,
          to_char(a.ends_at AT TIME ZONE $TZ, 'HH24:MI') AS "endTime",
@@ -44,7 +52,10 @@ async function apptQuery(where: string, params: unknown[]) {
 const SETTINGS_FIELDS = `salon_name AS "salonName", slot_interval_min AS "slotIntervalMin",
   min_advance_min AS "minAdvanceMin", max_days_ahead AS "maxDaysAhead", cancel_limit_min AS "cancelLimitMin",
   address, whatsapp, instagram, about, notify_staff AS "notifyStaff", email_clients AS "emailClients",
-  wa_confirm_template AS "waConfirmTemplate", wa_reminder_template AS "waReminderTemplate"`;
+  wa_confirm_template AS "waConfirmTemplate", wa_reminder_template AS "waReminderTemplate",
+  pix_key IS NOT NULL AS "pixEnabled"`;
+/** Dados do Pix: só a equipe vê em Ajustes (a cliente recebe o código pronto do agendamento dela). */
+const PIX_FIELDS = `pix_key AS "pixKey", pix_name AS "pixName", pix_city AS "pixCity"`;
 
 const optText = (max: number) =>
   z.string().trim().max(max).nullish().transform((v) => v || null);
@@ -55,6 +66,10 @@ scheduleRouter.get('/settings', async (_req, res) => {
     timezone: config.timezone,
     privacy: { controller: config.privacyController || null, email: config.privacyEmail || null },
   });
+});
+
+scheduleRouter.get('/admin/settings', requireStaff, async (_req, res) => {
+  res.json({ ...(await one(`SELECT ${SETTINGS_FIELDS}, ${PIX_FIELDS} FROM settings`)), timezone: config.timezone });
 });
 
 scheduleRouter.put('/admin/settings', requireStaff, async (req, res) => {
@@ -77,15 +92,30 @@ scheduleRouter.put('/admin/settings', requireStaff, async (req, res) => {
       emailClients: z.boolean().optional().default(true),
       waConfirmTemplate: optText(1000),
       waReminderTemplate: optText(1000),
+      // Ausente (versão antiga do app aberta) mantém o que está salvo; vazio desliga o Pix.
+      pixKey: z
+        .string()
+        .max(100)
+        .nullable()
+        .transform((v) => v?.trim() || null)
+        .refine((v) => !v || normalizePixKey(v), 'Chave Pix inválida (celular precisa do +55)')
+        .transform((v) => (v ? normalizePixKey(v) : null))
+        .optional(),
+      pixName: optText(25),
+      pixCity: optText(15),
     })
     .parse(req.body);
   const row = await one(
     `UPDATE settings SET salon_name = $1, slot_interval_min = $2, min_advance_min = $3,
        max_days_ahead = $4, cancel_limit_min = $5, address = $6, whatsapp = $7, instagram = $8, about = $9,
-       notify_staff = $10, email_clients = $11, wa_confirm_template = $12, wa_reminder_template = $13
-       RETURNING ${SETTINGS_FIELDS}`,
+       notify_staff = $10, email_clients = $11, wa_confirm_template = $12, wa_reminder_template = $13,
+       pix_key = CASE WHEN $14 THEN $15 ELSE pix_key END,
+       pix_name = CASE WHEN $14 THEN $16 ELSE pix_name END,
+       pix_city = CASE WHEN $14 THEN $17 ELSE pix_city END
+       RETURNING ${SETTINGS_FIELDS}, ${PIX_FIELDS}`,
     [s.salonName, s.slotIntervalMin, s.minAdvanceMin, s.maxDaysAhead, s.cancelLimitMin, s.address, s.whatsapp,
-     s.instagram, s.about, s.notifyStaff, s.emailClients, s.waConfirmTemplate, s.waReminderTemplate],
+     s.instagram, s.about, s.notifyStaff, s.emailClients, s.waConfirmTemplate, s.waReminderTemplate,
+     s.pixKey !== undefined, s.pixKey ?? null, s.pixName, s.pixCity],
   );
   audit(req, 'settings_update', { details: s });
   res.json({ ...row, timezone: config.timezone });
@@ -343,6 +373,132 @@ scheduleRouter.post('/appointments/:id/cancel', requireAuth, async (req, res) =>
   }
   const [updated] = await apptQuery('WHERE a.id = $1', [req.params.id]);
   res.json(updated);
+});
+
+// ---------- Pagamento ----------
+/** Agendamento da própria cliente que ainda pode ser pago. */
+async function payable(id: string, userId: string) {
+  const a = await one(
+    `SELECT a.status, a.price_cents, a.paid_at, a.pix_claimed_at, a.created_at, st.pix_key, st.pix_name, st.pix_city, st.salon_name
+     FROM appointments a, settings st WHERE a.id = $1 AND a.client_id = $2`,
+    [id, userId],
+  );
+  if (!a) throw new HttpError(404, 'Agendamento não encontrado');
+  if (a.status !== 'booked' && a.status !== 'completed') throw new HttpError(409, 'Este agendamento foi cancelado');
+  if (a.paid_at) throw new HttpError(409, 'Este agendamento já está pago');
+  return a;
+}
+
+/** Código Pix (copia e cola e QR) com o valor do agendamento. */
+scheduleRouter.get('/appointments/:id/pix', requireAuth, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const a = await payable(id, req.user!.id);
+  if (!a.pix_key || !a.price_cents) throw new HttpError(409, 'Pix indisponível. Pague no salão.');
+  const code = pixCode({
+    key: a.pix_key,
+    name: a.pix_name || a.salon_name,
+    city: a.pix_city || '',
+    amountCents: a.price_cents,
+    txid: id,
+  });
+  const svg = await QRCode.toString(code, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+  res.json({ code, amountCents: a.price_cents, qr: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` });
+});
+
+/** A cliente escolhe como pagar. Depois de mandar o comprovante, a forma não muda mais por aqui. */
+scheduleRouter.post('/appointments/:id/payment', requireAuth, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const b = z.object({ method: z.enum(['pix', 'salon']) }).parse(req.body);
+  const a = await payable(id, req.user!.id);
+  if (a.pix_claimed_at) throw new HttpError(409, 'Você já enviou o comprovante. Fale com o salão para mudar.');
+  if (b.method === 'pix' && (!a.pix_key || !a.price_cents)) throw new HttpError(409, 'Pix indisponível. Pague no salão.');
+  await query(`UPDATE appointments SET pay_method = $2 WHERE id = $1 AND paid_at IS NULL AND pix_claimed_at IS NULL`, [id, b.method]);
+  const [appt] = await apptQuery('WHERE a.id = $1', [id]);
+  res.json(appt);
+});
+
+/** Comprovante do Pix (imagem ou PDF no corpo): guarda, lê e confere se faz sentido. Não marca como pago. */
+scheduleRouter.post(
+  '/appointments/:id/receipt',
+  requireAuth,
+  rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 15,
+    keyGenerator: (req) => req.user!.id,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitos envios. Aguarde um pouco e tente de novo.' },
+  }),
+  express.raw({ type: ['image/*', 'application/pdf', 'application/octet-stream'], limit: '10mb' }),
+  async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const a = await payable(id, req.user!.id);
+    if (!a.pix_key || !a.price_cents) throw new HttpError(409, 'Pix indisponível. Pague no salão.');
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Envie uma imagem ou um PDF do comprovante.');
+
+    const { file, mime, text } = await readReceipt(req.body);
+    const sha256 = createHash('sha256').update(req.body).digest('hex');
+    const e2e = findE2e(text);
+    const ctx = await one(
+      `SELECT EXISTS (SELECT 1 FROM payment_receipts WHERE appointment_id <> $1 AND (sha256 = $2 OR e2e_id = $3)) AS reused,
+              to_char($4::timestamptz AT TIME ZONE $5, 'YYYY-MM-DD') AS "bookedOn",
+              to_char(now() AT TIME ZONE $5, 'YYYY-MM-DD') AS today`,
+      [id, sha256, e2e, a.created_at, config.timezone],
+    );
+    const { verdict, checks } = analyze(text, {
+      amountCents: a.price_cents,
+      pixKey: a.pix_key,
+      pixName: a.pix_name || a.salon_name,
+      txid: id.replace(/-/g, '').slice(0, 25),
+      ...ctx,
+    });
+
+    await transaction(async (db) => {
+      // Pode ter sido pago ou cancelado enquanto o comprovante era lido.
+      const up = await db.query(
+        `UPDATE appointments SET pay_method = 'pix', pix_claimed_at = now()
+         WHERE id = $1 AND paid_at IS NULL AND status IN ('booked', 'completed')`,
+        [id],
+      );
+      if (!up.rowCount) throw new HttpError(409, 'Este agendamento mudou. Abra de novo e confira.');
+      await db.query(
+        `INSERT INTO payment_receipts (appointment_id, file, mime, sha256, e2e_id, verdict, checks)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (appointment_id) DO UPDATE SET file = $2, mime = $3, sha256 = $4, e2e_id = $5, verdict = $6,
+           checks = $7, uploaded_at = now()`,
+        [id, file, mime, sha256, e2e, verdict, JSON.stringify(checks)],
+      );
+    });
+    audit(req, 'payment_receipt', { target: await apptLabel(id), details: { verdict } });
+    const [appt] = await apptQuery('WHERE a.id = $1', [id]);
+    res.json(appt);
+  },
+);
+
+/** O arquivo do comprovante: só a própria cliente e a equipe. */
+scheduleRouter.get('/appointments/:id/receipt', requireAuth, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const r = await one(
+    `SELECT r.file, r.mime FROM payment_receipts r JOIN appointments a ON a.id = r.appointment_id
+     WHERE a.id = $1 AND (a.client_id = $2 OR $3)`,
+    [id, req.user!.id, isStaff(req.user!.role)],
+  );
+  if (!r) throw new HttpError(404, 'Comprovante não encontrado');
+  res.set({ 'Content-Type': r.mime, 'Cache-Control': 'private, no-store' }).send(r.file);
+});
+
+/** O salão confirma (ou desfaz) o recebimento. */
+scheduleRouter.post('/admin/appointments/:id/paid', requireStaff, async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const { paid } = z.object({ paid: z.boolean() }).parse(req.body);
+  const row = await one(
+    `UPDATE appointments SET paid_at = CASE WHEN $2 THEN coalesce(paid_at, now()) END WHERE id = $1 RETURNING id`,
+    [id, paid],
+  );
+  if (!row) throw new HttpError(404, 'Agendamento não encontrado');
+  audit(req, paid ? 'payment_confirm' : 'payment_undo', { target: await apptLabel(id) });
+  const [appt] = await apptQuery('WHERE a.id = $1', [id]);
+  res.json(appt);
 });
 
 // Remarcar: troca o horário do MESMO agendamento numa operação só (nunca fica sem horário).

@@ -9,7 +9,7 @@ import { maskPhone, nameError, phoneError } from '../../core/validation';
 import { Icon, IconName } from '../../ui/icon';
 import { BottomSheet } from '../../ui/bottom-sheet';
 import { cardDate } from '../../core/format';
-import { Appointment } from '../../core/models';
+import { Appointment, Role } from '../../core/models';
 
 interface MenuItem {
   icon: IconName;
@@ -29,6 +29,19 @@ interface MenuItem {
         <h2>{{ auth.user()?.name }}</h2>
         <p class="muted">{{ phone$(auth.user()?.phone) || auth.user()?.email }}</p>
       </div>
+
+      @if (auth.canViewAs()) {
+        <!-- Só no ambiente local: confere as telas de cada cargo sem trocar de conta. -->
+        <div class="view-as">
+          <p class="muted small">Ver o app como (só no local)</p>
+          <div class="segmented" role="group" aria-label="Ver o app como">
+            @for (v of views; track v.role) {
+              <button type="button" [class.on]="auth.role() === v.role" [attr.aria-pressed]="auth.role() === v.role"
+                (click)="auth.setViewAs(v.role)">{{ v.label }}</button>
+            }
+          </div>
+        </div>
+      }
 
       <nav class="card menu">
         @for (item of menu(); track item.link) {
@@ -146,6 +159,13 @@ interface MenuItem {
     </app-bottom-sheet>
   `,
   styles: `
+    .view-as {
+      margin-bottom: 1rem;
+    }
+    .view-as p {
+      margin: 0 0 0.4rem;
+      text-align: center;
+    }
     .form-error {
       margin: 0;
       color: var(--danger);
@@ -287,6 +307,11 @@ export class Profile {
   protected auth = inject(Auth);
   private api = inject(Api);
   private toast = inject(Toast);
+  protected views: { role: Role; label: string }[] = [
+    { role: 'admin', label: 'Admin' },
+    { role: 'owner', label: 'Dona' },
+    { role: 'client', label: 'Cliente' },
+  ];
   protected initials = initials;
   protected phone$ = formatPhone;
   protected name = this.auth.user()?.name ?? '';

@@ -9,6 +9,8 @@ import { Toast } from '../../core/toast';
 import { injectBack } from '../../core/back';
 import { Calendar } from '../../ui/calendar';
 import { Icon } from '../../ui/icon';
+import { BottomSheet } from '../../ui/bottom-sheet';
+import { Payment } from '../../ui/payment';
 import { Thumb } from '../../ui/thumb';
 
 type Step = 'time' | 'confirm' | 'done';
@@ -22,7 +24,7 @@ const PERIODS = [
 import { AddToCalendar } from '../../ui/add-to-calendar';
 @Component({
   selector: 'app-book',
-  imports: [AddToCalendar, FormsModule, RouterLink, Calendar, Icon, Thumb],
+  imports: [AddToCalendar, FormsModule, RouterLink, Calendar, Icon, BottomSheet, Payment, Thumb],
   template: `
     <div class="page">
       @if (step() !== 'done') {
@@ -142,12 +144,6 @@ import { AddToCalendar } from '../../ui/add-to-calendar';
               <div class="total"><dt>Total</dt><dd>{{ money(service()!.priceCents) }}</dd></div>
             </dl>
 
-            <h2 class="sub-title">Pagamento</h2>
-            <div class="card pay">
-              <span class="info-icon"><app-icon name="heart" /></span>
-              <span>No salão, no dia do atendimento</span>
-            </div>
-
             @if (!rescheduling()) {
             <label class="field notes">
               <span>Observações <span class="muted small">(opcional)</span></span>
@@ -196,7 +192,7 @@ import { AddToCalendar } from '../../ui/add-to-calendar';
               </div>
               <div class="info-row">
                 <span class="info-icon"><app-icon name="pin" /></span>
-                <span>{{ salonName() || 'No salão' }}<br /><span class="muted small">Pagamento no dia do atendimento</span></span>
+                <span>{{ salonName() || 'No salão' }}<br /><span class="muted small">Atendimento presencial</span></span>
               </div>
               <div class="info-row">
                 <span class="info-icon"><app-icon name="info" /></span>
@@ -204,6 +200,18 @@ import { AddToCalendar } from '../../ui/add-to-calendar';
               </div>
             </div>
 
+            @if (canPay()) {
+              <div class="card pay">
+                <span class="info-icon"><app-icon name="heart" /></span>
+                <span class="pay-text">Pagamento<br /><span class="muted small">{{ payText() }}</span></span>
+                <button type="button" class="btn small" (click)="paying.set(true)">{{ booked()!.payMethod ? 'Ver' : 'Escolher' }}</button>
+              </div>
+              <app-bottom-sheet label="Pagamento" [open]="paying()" [blur]="true" (closed)="paying.set(false)">
+                <app-payment [appt]="booked()!" (changed)="onPayment($event)" />
+              </app-bottom-sheet>
+            } @else {
+              <app-payment class="cal" [appt]="booked()!" />
+            }
             <app-add-to-calendar class="cal" [appt]="booked()!" />
 
             <div class="stack done-actions">
@@ -377,16 +385,17 @@ import { AddToCalendar } from '../../ui/add-to-calendar';
       font-size: 1.1rem;
       font-weight: 800;
     }
-    .sub-title {
-      margin: 1.25rem 0 0.5rem;
-      font-size: 1rem;
-    }
     .pay {
       display: flex;
       align-items: center;
       gap: 0.8rem;
+      margin: 1rem 0;
       padding: 0.7rem;
       font-weight: 600;
+    }
+    .pay-text {
+      flex: 1;
+      line-height: 1.35;
     }
     .notes {
       margin-top: 1rem;
@@ -520,6 +529,20 @@ export class Book implements OnInit {
   protected maxDate = signal<string | null>(null);
   protected cancelLimitMin = signal(120);
   protected salonName = signal('');
+  private pixEnabled = signal(false);
+  /** Painel de pagamento, que sobe logo depois de agendar. */
+  protected paying = signal(false);
+  /** Dá para escolher como pagar: o salão tem chave Pix, o serviço tem preço e ainda não foi pago. */
+  protected canPay = computed(() => {
+    const a = this.booked();
+    return !!a && this.pixEnabled() && a.priceCents > 0 && !a.paidAt;
+  });
+  protected payText = computed(() => {
+    const a = this.booked();
+    if (a?.receipt) return a.receipt.verdict === 'alert' ? 'Confira o comprovante enviado' : 'Comprovante enviado';
+    if (a?.payMethod === 'pix') return 'Pix: falta enviar o comprovante';
+    return a?.payMethod === 'salon' ? 'No salão, no dia do atendimento' : 'Pix agora ou no salão';
+  });
   protected date = signal<string | null>(null);
   protected slot = signal<Slot | null>(null);
   protected booked = signal<Appointment | null>(null);
@@ -574,6 +597,7 @@ export class Book implements OnInit {
       this.professional.set(pro);
       this.cancelLimitMin.set(settings.cancelLimitMin);
       this.salonName.set(settings.salonName);
+      this.pixEnabled.set(!!settings.pixEnabled);
       this.maxDate.set(addDays(this.today, Math.min(settings.maxDaysAhead, 62)));
       if (this.remarcar()) {
         const mine = await this.api.myAppointments();
@@ -625,6 +649,11 @@ export class Book implements OnInit {
     else this.goBack(this.rescheduling() ? '/meus-horarios' : `/servico/${this.serviceId()}`);
   }
 
+  protected onPayment(a: Appointment) {
+    this.booked.set(a);
+    if (a.payMethod === 'salon') this.paying.set(false);
+  }
+
   protected async confirm() {
     this.saving.set(true);
     this.error.set('');
@@ -640,6 +669,8 @@ export class Book implements OnInit {
       this.booked.set(appt);
       this.step.set('done');
       window.scrollTo({ top: 0 });
+      // Deixa a confirmação aparecer e então abre o pagamento.
+      if (this.canPay() && !this.rescheduling()) setTimeout(() => this.paying.set(true), 1200);
     } catch (e: any) {
       this.error.set(errorMessage(e));
       // Horário tomado por outra pessoa: volta para a grade atualizada.

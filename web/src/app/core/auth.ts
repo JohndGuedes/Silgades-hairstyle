@@ -1,9 +1,9 @@
 import { HttpInterceptorFn } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, isDevMode, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
 import { Api, Session } from './api';
-import { User } from './models';
+import { Role, User } from './models';
 
 const TOKEN_KEY = 'salao.token';
 const USER_KEY = 'salao.user';
@@ -12,6 +12,9 @@ const LAST_LOGIN_KEY = 'salao.lastLogin';
 
 /** Último e-mail que entrou neste aparelho, para já vir preenchido. */
 const LAST_EMAIL_KEY = 'salao.lastEmail';
+
+/** "Ver o app como" (só no ambiente local). */
+const VIEW_AS_KEY = 'salao.viewAs';
 
 export function lastEmail(): string {
   try {
@@ -54,10 +57,18 @@ export class Auth {
   readonly token = signal<string | null>(sessionStore()?.getItem(TOKEN_KEY) ?? null);
   readonly user = signal<User | null>(readUser());
   readonly isLoggedIn = computed(() => !!this.token());
+  /**
+   * Só no ambiente local: o admin escolhe ver as telas como dona ou cliente. Muda apenas o que aparece;
+   * para o servidor a conta continua sendo admin.
+   */
+  readonly canViewAs = computed(() => isDevMode() && this.user()?.role === 'admin');
+  private viewAs = signal<Role | null>(sessionStorage.getItem(VIEW_AS_KEY) as Role | null);
+  /** Cargo que vale para as telas. */
+  readonly role = computed<Role | undefined>(() => (this.canViewAs() && this.viewAs()) || this.user()?.role);
   /** Admin do sistema: tudo, inclusive usuários, cargos e logs. */
-  readonly isAdmin = computed(() => this.user()?.role === 'admin');
+  readonly isAdmin = computed(() => this.role() === 'admin');
   /** Equipe do salão (dona ou admin): agenda e gestão do salão. */
-  readonly isStaff = computed(() => this.user()?.role === 'admin' || this.user()?.role === 'owner');
+  readonly isStaff = computed(() => this.role() === 'admin' || this.role() === 'owner');
 
   constructor() {
     // Atualiza os dados do usuário (ex.: virou admin) sem bloquear a abertura do app.
@@ -97,6 +108,12 @@ export class Auth {
     (sessionStore() ?? localStorage).setItem(USER_KEY, JSON.stringify(user));
   }
 
+  setViewAs(role: Role) {
+    sessionStorage.setItem(VIEW_AS_KEY, role);
+    this.viewAs.set(role);
+    this.router.navigateByUrl(this.homeUrl());
+  }
+
   /** `server`: também encerra a sessão no servidor (não quando ela já caiu, ex.: 401). */
   logout(server = true) {
     if (server && this.token()) this.api.logout().catch(() => {});
@@ -104,6 +121,8 @@ export class Auth {
       store.removeItem(TOKEN_KEY);
       store.removeItem(USER_KEY);
     }
+    sessionStorage.removeItem(VIEW_AS_KEY);
+    this.viewAs.set(null);
     this.token.set(null);
     this.user.set(null);
     this.router.navigateByUrl('/bem-vindo');

@@ -17,7 +17,7 @@ import { LEGAL_STYLES } from './privacy';
 
       <img class="mark" src="logo/logo.webp" alt="" width="64" height="64" />
       <h1>Termos de uso</h1>
-      <p class="muted">{{ name() }} · atualizados em 2 de dezembro de 2026</p>
+      <p class="muted">{{ name() }} · atualizados em 7 de dezembro de 2026</p>
 
       <p>
         Este app é do salão {{ name() }} e serve para você ver os serviços e agendar, remarcar ou cancelar
@@ -50,8 +50,11 @@ import { LEGAL_STYLES } from './privacy';
 
       <h2>Preços e pagamento</h2>
       <p>
-        Os valores mostrados no app são os do serviço no momento do agendamento. O pagamento é feito no
-        salão, no dia do atendimento.
+        Os valores mostrados no app são os do serviço no momento do agendamento. O pagamento pode
+        ser feito no salão, no dia do atendimento, ou por Pix, quando essa opção aparecer no app. O Pix vai
+        direto para a conta do salão. Depois de pagar, você anexa o comprovante, o app confere os dados escritos
+        nele e o salão confirma o recebimento. Se um horário já pago for
+        cancelado, fale com o salão para combinar a devolução.
       </p>
 
       <h2>Uso do app</h2>

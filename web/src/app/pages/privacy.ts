@@ -73,7 +73,7 @@ export const LEGAL_STYLES = `
 
       <img class="mark" src="logo/logo.webp" alt="" width="64" height="64" />
       <h1>Política de privacidade</h1>
-      <p class="muted">{{ name() }} · atualizada em 3 de dezembro de 2026</p>
+      <p class="muted">{{ name() }} · atualizada em 7 de dezembro de 2026</p>
 
       <p>
         Este app serve para você agendar horários no salão {{ name() }}. Aqui explicamos, de forma simples,
@@ -100,11 +100,17 @@ export const LEGAL_STYLES = `
           <strong>Agendamentos:</strong> serviço, profissional, data, horário, valor e as observações que você
           ou o salão escreverem.
         </li>
+        <li>
+          <strong>Comprovante do Pix:</strong> se você pagar por Pix e anexar o comprovante, guardamos o arquivo e o
+          resultado da conferência automática (valor, nome de quem recebeu, data e código da transação). A leitura é
+          feita no servidor do salão, sem enviar o arquivo a outras empresas, e quem confirma é sempre uma pessoa.
+        </li>
       </ul>
 
       <h2>Para que usamos</h2>
       <ul>
         <li>Marcar, remarcar e cancelar seus horários.</li>
+        <li>Conferir o pagamento, quando você paga por Pix.</li>
         <li>Falar com você sobre os seus agendamentos, por WhatsApp ou e-mail.</li>
         <li>Enviar o código de recuperação de senha, quando você pedir.</li>
       </ul>
