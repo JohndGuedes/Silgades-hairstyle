@@ -11,6 +11,7 @@ import { Calendar } from '../../ui/calendar';
 import { Icon } from '../../ui/icon';
 import { BottomSheet } from '../../ui/bottom-sheet';
 import { Payment } from '../../ui/payment';
+import { PushCard } from '../../ui/push-card';
 import { Thumb } from '../../ui/thumb';
 
 type Step = 'time' | 'confirm' | 'done';
@@ -24,7 +25,7 @@ const PERIODS = [
 import { AddToCalendar } from '../../ui/add-to-calendar';
 @Component({
   selector: 'app-book',
-  imports: [AddToCalendar, FormsModule, RouterLink, Calendar, Icon, BottomSheet, Payment, Thumb],
+  imports: [AddToCalendar, FormsModule, RouterLink, Calendar, Icon, BottomSheet, Payment, PushCard, Thumb],
   template: `
     <div class="page">
       @if (step() !== 'done') {
@@ -212,6 +213,7 @@ import { AddToCalendar } from '../../ui/add-to-calendar';
             } @else {
               <app-payment class="cal" [appt]="booked()!" />
             }
+            <app-push-card class="cal" [invite]="true" />
             <app-add-to-calendar class="cal" [appt]="booked()!" />
 
             <div class="stack done-actions">

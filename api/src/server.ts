@@ -9,9 +9,10 @@ import { catalogRouter } from './routes/catalog.js';
 import { scheduleRouter } from './routes/schedule.js';
 import { adminRouter } from './routes/admin.js';
 import { calendarRouter } from './calendar.js';
+import { pushRouter } from './push.js';
 import { query } from './db.js';
 import { requestLog, scheduleCleanup } from './request-log.js';
-import { scheduleReminders } from './emails.js';
+import { scheduleReminders } from './reminders.js';
 
 const app = express();
 
@@ -64,6 +65,7 @@ app.use(catalogRouter);
 app.use(scheduleRouter);
 app.use(adminRouter);
 app.use(calendarRouter);
+app.use(pushRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });

@@ -107,6 +107,14 @@ export const LEGAL_STYLES = `
         </li>
       </ul>
 
+      <h2>Notificações no celular</h2>
+      <p>
+        Só enviamos notificações se você ativar, e só no aparelho em que ativou. Para isso guardamos o endereço de
+        notificação que o aparelho cria. A entrega passa pelo serviço do próprio aparelho ou navegador (Apple, Google,
+        Microsoft ou Mozilla), com o conteúdo criptografado. Desative quando quiser em Perfil. Ao sair da conta, elas
+        também param.
+      </p>
+
       <h2>Para que usamos</h2>
       <ul>
         <li>Marcar, remarcar e cancelar seus horários.</li>

@@ -62,6 +62,10 @@ export function actionText(e: AuditEntry): string {
       return `Mudou o cargo: ${d['from']} → ${d['to']}`;
     case 'user_merge':
       return `Juntou a conta "${d['merged']}" (${d['appointments'] ?? 0} agend.)`;
+    case 'push_on':
+      return 'Ativou as notificações no aparelho';
+    case 'push_off':
+      return 'Desativou as notificações no aparelho';
     case 'payment_claim':
       return 'Avisou que pagou por Pix';
     case 'payment_receipt':

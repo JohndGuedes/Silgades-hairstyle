@@ -161,28 +161,5 @@ export async function emailStaff(kind: StaffEmail, appointmentId: string, before
 
 /** Roda em segundo plano: erros só vão para o terminal. */
 export function fire(p: Promise<unknown>) {
-  p.catch((err) => console.error('Falha ao enviar e-mail:', err?.message ?? err));
-}
-
-/**
- * Lembretes de 24 h: a cada 10 min, pega os horários que começam nas próximas 24 h (e daqui a
- * mais de 2 h), marcados há mais de 1 h, e que ainda não receberam lembrete.
- */
-export function scheduleReminders() {
-  const run = async () => {
-    const due = await query<{ id: string }>(
-      `UPDATE appointments SET reminder_sent_at = now()
-        WHERE id IN (
-          SELECT a.id FROM appointments a JOIN users u ON u.id = a.client_id
-           WHERE a.status = 'booked' AND a.reminder_sent_at IS NULL AND u.email IS NOT NULL
-             AND a.starts_at BETWEEN now() + interval '2 hours' AND now() + interval '24 hours'
-             AND COALESCE(a.rescheduled_at, a.created_at) < now() - interval '1 hour')
-        RETURNING id`,
-    );
-    for (const r of due) fire(emailClient('reminder', r.id));
-    if (due.length) console.log(`Lembretes enviados: ${due.length}`);
-  };
-  const tick = () => void run().catch((err) => console.error('Falha nos lembretes:', err.message));
-  setTimeout(tick, 30_000).unref();
-  setInterval(tick, 10 * 60_000).unref();
+  p.catch((err) => console.error('Falha ao enviar aviso:', err?.message ?? err));
 }

@@ -73,6 +73,16 @@
               "serviceWorker": "ngsw-config.json"
             },
             "development": {
+              "assets": [
+                {
+                  "glob": "**/*",
+                  "input": "public"
+                },
+                {
+                  "glob": "dev-push-sw.js",
+                  "input": "dev"
+                }
+              ],
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true,

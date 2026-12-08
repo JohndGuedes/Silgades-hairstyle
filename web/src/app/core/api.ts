@@ -128,6 +128,11 @@ export class Api {
     );
   receiptFile = (id: string) =>
     firstValueFrom(this.http.get(`${this.base}/appointments/${id}/receipt`, { responseType: 'blob' }));
+  /** Notificações no celular (só para quem ativa). */
+  pushKey = () => this.get<{ publicKey: string }>('/push/key');
+  pushStatus = (endpoint: string) => this.post<{ active: boolean }>('/push/status', { endpoint });
+  pushOn = (sub: PushSubscriptionJSON) => this.post<void>('/push/subscriptions', { endpoint: sub.endpoint, keys: sub.keys });
+  pushOff = (endpoint: string) => this.post<void>('/push/unsubscribe', { endpoint });
   cancel = (id: string) => this.post<Appointment>(`/appointments/${id}/cancel`);
   reschedule = (id: string, startsAt: string) =>
     this.post<Appointment>(`/appointments/${id}/reschedule`, { startsAt });

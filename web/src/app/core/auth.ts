@@ -117,6 +117,12 @@ export class Auth {
   /** `server`: também encerra a sessão no servidor (não quando ela já caiu, ex.: 401). */
   logout(server = true) {
     if (server && this.token()) this.api.logout().catch(() => {});
+    // Saiu da conta: este aparelho para de receber notificações (o servidor também esquece).
+    navigator.serviceWorker
+      ?.getRegistration()
+      .then((r) => r?.pushManager?.getSubscription())
+      .then((s) => s?.unsubscribe())
+      .catch(() => {});
     for (const store of [localStorage, sessionStorage]) {
       store.removeItem(TOKEN_KEY);
       store.removeItem(USER_KEY);

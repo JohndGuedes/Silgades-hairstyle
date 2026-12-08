@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Calendar } from '../../ui/calendar';
 import { Icon, serviceIcon } from '../../ui/icon';
 import { SwipeDelete } from '../../ui/swipe-delete';
@@ -568,7 +569,17 @@ export class Agenda {
 
   constructor() {
     this.api.adminProfessionals().then((p) => this.professionals.set(p.filter((x) => x.active)), () => {});
-    this.load();
+    // Veio de uma notificação (?dia=…&id=…): abre o dia e os detalhes daquele agendamento.
+    const link = inject(ActivatedRoute).snapshot.queryParamMap;
+    const day = link.get('dia');
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      this.date.set(day);
+      inject(Router).navigate([], { replaceUrl: true });
+    }
+    this.load().then(() => {
+      const a = day && this.items()?.find((x) => x.id === link.get('id'));
+      if (a) this.opened.set(a);
+    });
 
     // Agenda sempre em dia: a cada minuto e ao voltar para o app (agendamentos feitos em outro
     // aparelho, pela cliente ou por outra pessoa da equipe aparecem sem recarregar).

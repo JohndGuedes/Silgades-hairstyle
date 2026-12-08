@@ -198,7 +198,11 @@ authRouter.post('/refresh', requireAuth, async (req, res) => {
 
 /** Sair: encerra a sessão deste aparelho no servidor. */
 authRouter.post('/logout', requireAuth, async (req, res) => {
-  if (req.user!.sid) await query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [req.user!.sid]);
+  if (req.user!.sid) {
+    await query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [req.user!.sid]);
+    // Saiu da conta: este aparelho para de receber notificações.
+    await query('DELETE FROM push_subscriptions WHERE session_id = $1', [req.user!.sid]);
+  }
   audit(req, 'logout');
   res.status(204).end();
 });
@@ -322,9 +326,13 @@ authRouter.get('/me/export', requireAuth, async (req, res) => {
     `SELECT at, action, target, ip FROM audit_log WHERE user_id = $1 ORDER BY at DESC LIMIT 500`,
     [req.user!.id],
   );
+  const notifications = await query(
+    `SELECT endpoint AS "deviceAddress", created_at AS "activatedAt" FROM push_subscriptions WHERE user_id = $1`,
+    [req.user!.id],
+  );
   audit(req, 'data_export');
   res.setHeader('Content-Disposition', 'attachment; filename="meus-dados.json"');
-  res.json({ exportedAt: new Date(), account: user, appointments, activeSessions: sessions, activity });
+  res.json({ exportedAt: new Date(), account: user, appointments, activeSessions: sessions, notifications, activity });
 });
 
 /**

@@ -8,6 +8,7 @@ import { Toast } from '../../core/toast';
 import { maskPhone, nameError, phoneError } from '../../core/validation';
 import { Icon, IconName } from '../../ui/icon';
 import { BottomSheet } from '../../ui/bottom-sheet';
+import { PushCard } from '../../ui/push-card';
 import { cardDate } from '../../core/format';
 import { Appointment, Role } from '../../core/models';
 
@@ -19,7 +20,7 @@ interface MenuItem {
 
 @Component({
   selector: 'app-profile',
-  imports: [FormsModule, RouterLink, Icon, BottomSheet],
+  imports: [FormsModule, RouterLink, Icon, BottomSheet, PushCard],
   template: `
     <div class="page">
       <div class="page-head"><h1>Perfil</h1></div>
@@ -42,6 +43,8 @@ interface MenuItem {
           </div>
         </div>
       }
+
+      <app-push-card class="push" />
 
       <nav class="card menu">
         @for (item of menu(); track item.link) {
@@ -159,6 +162,9 @@ interface MenuItem {
     </app-bottom-sheet>
   `,
   styles: `
+    .push {
+      margin-bottom: 1rem;
+    }
     .view-as {
       margin-bottom: 1rem;
     }

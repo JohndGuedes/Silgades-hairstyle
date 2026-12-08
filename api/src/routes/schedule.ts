@@ -10,6 +10,7 @@ import { isStaff, requireStaff, requireAuth } from '../auth.js';
 import { findDayLoad, findSlots, localDate } from '../availability.js';
 import { audit, apptLabel } from '../audit.js';
 import { emailClient, emailStaff, fire } from '../emails.js';
+import { pushClient, pushStaff } from '../push.js';
 import { calendarKey } from '../calendar.js';
 import { normalizePixKey, pixCode } from '../pix.js';
 import { analyze, findE2e, readReceipt } from '../receipt.js';
@@ -331,7 +332,10 @@ scheduleRouter.post('/appointments', requireAuth, async (req, res) => {
   );
   audit(req, 'appointment_create', { target: await apptLabel(row.id) });
   fire(emailClient('booked', row.id));
-  if (!isStaff(req.user!.role)) fire(emailStaff('booked', row.id));
+  if (!isStaff(req.user!.role)) {
+    fire(emailStaff('booked', row.id));
+    fire(pushStaff('booked', row.id));
+  }
   const [appt] = await apptQuery('WHERE a.id = $1', [row.id]);
   res.status(201).json(appt);
 });
@@ -367,9 +371,13 @@ scheduleRouter.post('/appointments/:id/cancel', requireAuth, async (req, res) =>
   audit(req, 'appointment_cancel', { target: await apptLabel(cid) });
   if (appt.client_id === req.user!.id) {
     fire(emailClient('cancelled', cid));
-    if (!isAdmin) fire(emailStaff('cancelled', cid));
+    if (!isAdmin) {
+      fire(emailStaff('cancelled', cid));
+      fire(pushStaff('cancelled', cid));
+    }
   } else {
     fire(emailClient('cancelled_by_salon', cid));
+    fire(pushClient('cancelled', cid));
   }
   const [updated] = await apptQuery('WHERE a.id = $1', [req.params.id]);
   res.json(updated);
@@ -470,6 +478,7 @@ scheduleRouter.post(
       );
     });
     audit(req, 'payment_receipt', { target: await apptLabel(id), details: { verdict } });
+    if (!isStaff(req.user!.role)) fire(pushStaff('receipt', id));
     const [appt] = await apptQuery('WHERE a.id = $1', [id]);
     res.json(appt);
   },
@@ -492,10 +501,13 @@ scheduleRouter.post('/admin/appointments/:id/paid', requireStaff, async (req, re
   const id = z.uuid().parse(req.params.id);
   const { paid } = z.object({ paid: z.boolean() }).parse(req.body);
   const row = await one(
-    `UPDATE appointments SET paid_at = CASE WHEN $2 THEN coalesce(paid_at, now()) END WHERE id = $1 RETURNING id`,
+    `UPDATE appointments a SET paid_at = CASE WHEN $2 THEN coalesce(a.paid_at, now()) END
+       FROM (SELECT id, paid_at FROM appointments WHERE id = $1 FOR UPDATE) old
+      WHERE a.id = old.id RETURNING a.client_id, old.paid_at IS NULL AS was_open`,
     [id, paid],
   );
   if (!row) throw new HttpError(404, 'Agendamento não encontrado');
+  if (paid && row.was_open && row.client_id !== req.user!.id) fire(pushClient('paid', id));
   audit(req, paid ? 'payment_confirm' : 'payment_undo', { target: await apptLabel(id) });
   const [appt] = await apptQuery('WHERE a.id = $1', [id]);
   res.json(appt);
@@ -536,7 +548,11 @@ scheduleRouter.post('/appointments/:id/reschedule', requireAuth, async (req, res
   );
   audit(req, 'appointment_reschedule', { target: await apptLabel(id) });
   fire(emailClient('rescheduled', id));
-  if (appt.client_id === req.user!.id && !isAdmin) fire(emailStaff('rescheduled', id, appt.starts_at));
+  if (appt.client_id === req.user!.id && !isAdmin) {
+    fire(emailStaff('rescheduled', id, appt.starts_at));
+    fire(pushStaff('rescheduled', id));
+  }
+  if (appt.client_id !== req.user!.id) fire(pushClient('rescheduled', id));
   const [updated] = await apptQuery('WHERE a.id = $1', [id]);
   res.json(updated);
 });
@@ -558,10 +574,13 @@ scheduleRouter.get('/admin/appointments', requireStaff, async (req, res) => {
 
 scheduleRouter.patch('/admin/appointments/:id', requireStaff, async (req, res) => {
   const b = z.object({ status: z.enum(['booked', 'cancelled', 'completed', 'no_show']) }).parse(req.body);
-  const row = await one('UPDATE appointments SET status = $2 WHERE id = $1 RETURNING id', [req.params.id, b.status]);
+  const row = await one('UPDATE appointments SET status = $2 WHERE id = $1 RETURNING client_id', [req.params.id, b.status]);
   if (!row) throw new HttpError(404, 'Agendamento não encontrado');
   audit(req, 'appointment_status', { target: await apptLabel(String(req.params.id)), details: { status: b.status } });
-  if (b.status === 'cancelled') fire(emailClient('cancelled_by_salon', String(req.params.id)));
+  if (b.status === 'cancelled') {
+    fire(emailClient('cancelled_by_salon', String(req.params.id)));
+    if (row.client_id !== req.user!.id) fire(pushClient('cancelled', String(req.params.id)));
+  }
   const [appt] = await apptQuery('WHERE a.id = $1', [req.params.id]);
   res.json(appt);
 });
